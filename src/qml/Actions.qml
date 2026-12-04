@@ -32,6 +32,21 @@ Item {
     signal togglePlaylist()
     signal toggleTranscript()
 
+    // jumps by seconds and shows the new time on screen, like VLC
+    function seekBy(seconds: real) : void {
+        root.m_mpv.command(["seek", seconds, "exact"])
+        const target = Math.max(0, Math.min(root.m_mpv.duration, root.m_mpv.position + seconds))
+        root.showTime(target)
+    }
+
+    function showTime(position: real) : void {
+        if (root.m_mpv.duration <= 0) {
+            return
+        }
+        const message = "%1 / %2".arg(MiscUtils.formatTime(position)).arg(MiscUtils.formatTime(root.m_mpv.duration))
+        OsdUtils.message(message, OsdUtils.Context.None)
+    }
+
     Instantiator {
         model: Models.actionsModel
         delegate: Action {
@@ -151,6 +166,7 @@ Item {
 
         function onFrameStepForwardAction() {
             root.m_mpv.command(["frame-step"])
+            OsdUtils.message(KI18n.i18nc("@info:tooltip osd", "Next frame"), OsdUtils.Context.None)
         }
 
         function onFrameStepBackwardAction() {
@@ -168,6 +184,10 @@ Item {
 
         function onMuteAction() {
             root.m_mpv.mute = !root.m_mpv.mute
+            const message = root.m_mpv.mute
+                          ? KI18n.i18nc("@info:tooltip osd", "Mute")
+                          : KI18n.i18nc("@info:tooltip osd; %1 is the volume", "Volume %1%", root.m_mpv.volume)
+            OsdUtils.message(message, OsdUtils.Context.MpvVolume)
         }
 
         function onOpenContextMenuAction() {
@@ -208,18 +228,18 @@ Item {
         function onPlaybackSpeedIncreaseAction() {
             const speed = parseFloat(root.m_mpv.playbackSpeed + 0.1)
             root.m_mpv.setPlaybackSpeed(speed)
-            OsdUtils.message(KI18n.i18nc("@info:tooltip", "Playback speed: %1", speed.toFixed(2)), OsdUtils.Context.MpvPlaybackSpeed)
+            OsdUtils.message(KI18n.i18nc("@info:tooltip osd", "Speed: %1x", speed.toFixed(2)), OsdUtils.Context.MpvPlaybackSpeed)
         }
 
         function onPlaybackSpeedDecreaseAction() {
             const speed = parseFloat(root.m_mpv.playbackSpeed - 0.1)
             root.m_mpv.setPlaybackSpeed(speed)
-            OsdUtils.message(KI18n.i18nc("@info:tooltip", "Playback speed: %1", speed.toFixed(2)), OsdUtils.Context.MpvPlaybackSpeed)
+            OsdUtils.message(KI18n.i18nc("@info:tooltip osd", "Speed: %1x", speed.toFixed(2)), OsdUtils.Context.MpvPlaybackSpeed)
         }
 
         function onPlaybackSpeedResetAction() {
             root.m_mpv.setProperty(MpvProperties.Speed, 1.0)
-            OsdUtils.message(KI18n.i18nc("@info:tooltip", "Playback speed: %1", 1.0), OsdUtils.Context.MpvPlaybackSpeed)
+            OsdUtils.message(KI18n.i18nc("@info:tooltip osd", "Speed: %1x", "1.00"), OsdUtils.Context.MpvPlaybackSpeed)
         }
 
         function onPlayPauseAction() {
@@ -227,6 +247,10 @@ Item {
         }
 
         function onPlayNextAction() {
+            // the next episode in the library's order (also across seasons)
+            if ((root.Window.window as Main).playLibraryNeighbour(1)) {
+                return
+            }
             root.playlistsManager.playNext()
             Models.recentFilesModel.addRecentFile(root.playlistsManager.activeItemPath(), RecentFilesModel.OpenedFrom.Playlist)
         }
@@ -236,6 +260,9 @@ Item {
         }
 
         function onPlayPreviousAction() {
+            if ((root.Window.window as Main).playLibraryNeighbour(-1)) {
+                return
+            }
             root.playlistsManager.playPrevious()
             Models.recentFilesModel.addRecentFile(root.playlistsManager.activeItemPath(), RecentFilesModel.OpenedFrom.Playlist)
         }
@@ -249,27 +276,27 @@ Item {
         }
 
         function onSeekForwardSmallAction() {
-            root.m_mpv.command(["seek", PlaybackSettings.seekSmallStep, "exact"])
+            root.seekBy(PlaybackSettings.seekSmallStep)
         }
 
         function onSeekBackwardSmallAction() {
-            root.m_mpv.command(["seek", -PlaybackSettings.seekSmallStep, "exact"])
+            root.seekBy(-PlaybackSettings.seekSmallStep)
         }
 
         function onSeekForwardMediumAction() {
-            root.m_mpv.command(["seek", PlaybackSettings.seekMediumStep, "exact"])
+            root.seekBy(PlaybackSettings.seekMediumStep)
         }
 
         function onSeekBackwardMediumAction() {
-            root.m_mpv.command(["seek", -PlaybackSettings.seekMediumStep, "exact"])
+            root.seekBy(-PlaybackSettings.seekMediumStep)
         }
 
         function onSeekForwardBigAction() {
-            root.m_mpv.command(["seek", PlaybackSettings.seekBigStep, "exact"])
+            root.seekBy(PlaybackSettings.seekBigStep)
         }
 
         function onSeekBackwardBigAction() {
-            root.m_mpv.command(["seek", -PlaybackSettings.seekBigStep, "exact"])
+            root.seekBy(-PlaybackSettings.seekBigStep)
         }
 
         function onSeekNextChapterAction() {
@@ -458,6 +485,35 @@ Item {
 
         function onVolumeDownAction() {
             root.m_mpv.command(["add", "volume", -AudioSettings.volumeStep])
+        }
+
+        // plain arrow keys, like VLC: left/right jump 10 seconds, up/down change the volume
+        function onSeekForwardArrowAction() {
+            root.seekBy(PlaybackSettings.seekMediumStep)
+        }
+
+        function onSeekBackwardArrowAction() {
+            root.seekBy(-PlaybackSettings.seekMediumStep)
+        }
+
+        function onVolumeUpArrowAction() {
+            root.m_mpv.command(["add", "volume", AudioSettings.volumeStep])
+        }
+
+        function onVolumeDownArrowAction() {
+            root.m_mpv.command(["add", "volume", -AudioSettings.volumeStep])
+        }
+
+        function onSeekForwardLongAction() {
+            root.seekBy(300)
+        }
+
+        function onSeekBackwardLongAction() {
+            root.seekBy(-300)
+        }
+
+        function onShowTimeAction() {
+            root.showTime(root.m_mpv.position)
         }
 
         function onZoomInAction() {

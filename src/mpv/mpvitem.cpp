@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QRegularExpression>
 #include <QTimer>
 
 #include <KLocalizedString>
@@ -24,6 +25,9 @@
 #include "config-haruna.h"
 #include "database.h"
 #include "generalsettings.h"
+#include "librarysettings.h"
+#include "introstore.h"
+#include "watchhistory.h"
 #include "lockmanager.h"
 #include "miscutils.h"
 #include "mpvproperties.h"
@@ -44,6 +48,11 @@
 #endif
 
 using namespace Qt::StringLiterals;
+
+namespace
+{
+constexpr double FINISHED_FRACTION = 0.95;
+}
 
 MpvItem::MpvItem(QQuickItem *parent)
     : MpvAbstractItem(parent)
@@ -100,22 +109,17 @@ MpvItem::MpvItem(QQuickItem *parent)
             return;
         }
 
-        if (position() < duration() - 10) {
-            saveTimePosition();
-        } else {
-            resetTimePosition();
-        }
+        rememberProgress();
     });
 
     connect(QApplication::instance(), &QApplication::aboutToQuit, this, [this]() {
         if (playbackState() == PlaybackState::Stopped) {
             return;
         }
-        if (position() < duration() - 10) {
-            saveTimePosition();
-        } else {
-            resetTimePosition();
+        if (duration() < 1) {
+            return;
         }
+        rememberProgress();
     });
 
     connect(this, &MpvAbstractItem::ready, this, &MpvItem::onReady);
@@ -148,7 +152,8 @@ void MpvItem::initProperties()
 
     setProperty(MpvProperties::self()->HardwareDecoding, PlaybackSettings::hWDecoding());
     setProperty(MpvProperties::self()->Volume, AudioSettings::volume());
-    setProperty(MpvProperties::self()->VolumeMax, 100);
+    // volume can be boosted up to 200%, VLC's maximum
+    setProperty(MpvProperties::self()->VolumeMax, 200);
 
     const auto cmdParser = CommandLineOptions::instance().parser();
     QString ytdlFormat = PlaybackSettings::ytdlFormat();
@@ -284,6 +289,7 @@ void MpvItem::onFileLoaded()
 {
     getPropertyAsync(MpvProperties::self()->ChapterList, static_cast<int>(AsyncIds::ChapterList));
     getPropertyAsync(MpvProperties::self()->VideoId, static_cast<int>(AsyncIds::VideoId));
+    m_applyTrackDefaults = true;
     getPropertyAsync(MpvProperties::self()->TrackList, static_cast<int>(AsyncIds::TrackList));
 
     // clang-format off
@@ -422,7 +428,7 @@ void MpvItem::onPropertyChanged(const QString &property, const QVariant &value)
         AudioSettings::setVolume(m_volume);
         AudioSettings::self()->save();
 
-        OsdUtils::instance().message(i18nc("@info:tooltip", "Volume: %1", m_volume), OsdUtils::Context::MpvVolume);
+        OsdUtils::instance().message(i18nc("@info:tooltip osd", "Volume %1%", m_volume), OsdUtils::Context::MpvVolume);
 
     } else if (property == MpvProperties::self()->VolumeMax) {
         m_volumeMax = value.toInt();
@@ -513,7 +519,9 @@ void MpvItem::loadFile(const QString &file)
     // must be called after m_currentUrl changes
     setPlaybackState(PlaybackState::Loading);
 
+    // resume exactly where playback stopped
     setWatchLaterPosition(loadTimePosition());
+    m_creditsChapters.clear();
     if (PlaybackSettings::restoreFilePosition()) {
         // faster than seeking after loading the file
         setPropertyBlocking(u"start"_s, QString::number(m_watchLaterPosition));
@@ -552,7 +560,7 @@ void MpvItem::loadTracks(const QList<QVariant> &tracks)
     Track noneTrack = {
         0,
         QString{},
-        i18nc("@action The \"None\" subtitle track is used to clear/unset selected track", "None"),
+        i18nc("@action The \"None\" subtitle track is used to clear/unset selected track", "Off"),
         QString{},
         std::nullopt,
         0,
@@ -571,6 +579,9 @@ void MpvItem::loadTracks(const QList<QVariant> &tracks)
         track.codec = map.value(u"codec"_s).toString();
         track.streamIndex = map.value(u"ff-index"_s).toInt();
         track.externalPath = std::nullopt;
+        track.isDefault = map.value(u"default"_s).toBool();
+        track.isForced = map.value(u"forced"_s).toBool();
+        track.isForImpaired = map.value(u"visual-impaired"_s).toBool() || map.value(u"hearing-impaired"_s).toBool();
 
         auto externalPath = QUrl::fromUserInput(map[u"external-filename"_s].toString());
         if (map[u"external"_s].toBool() && externalPath != m_currentUrl) {
@@ -625,12 +636,20 @@ void MpvItem::onAsyncReply(const QVariant &data, mpv_event event)
     case AsyncIds::TrackList: {
         loadTracks(data.toList());
 
-        const QVariant preferredAudioTrack = AudioSettings::preferredTrack();
-        setAudioId(preferredAudioTrack.toInt());
+        // Tracks are only chosen when a file starts. The list is also read again when it changes
+        // during playback (e.g. a subtitle file is added): what was picked by hand then stays.
+        if (m_applyTrackDefaults) {
+            m_applyTrackDefaults = false;
 
-        const int preferredSubTrack = SubtitlesSettings::preferredTrack();
-        if (SubtitlesSettings::autoSelectSubtitles() && preferredSubTrack > 0) {
-            setSubtitleId(preferredSubTrack);
+            const QVariant preferredAudioTrack = AudioSettings::preferredTrack();
+            setAudioId(preferredAudioTrack.toInt());
+
+            const int preferredSubTrack = SubtitlesSettings::preferredTrack();
+            if (SubtitlesSettings::autoSelectSubtitles() && preferredSubTrack > 0) {
+                setSubtitleId(preferredSubTrack);
+            }
+
+            applyEnglishAudioDefaults();
         }
         break;
     }
@@ -645,6 +664,14 @@ void MpvItem::onAsyncReply(const QVariant &data, mpv_event event)
             c.startTime = map.value(u"time"_s).toDouble();
             chaptersList.append(c);
             startTimeToTitleMap.insert(c.startTime, c.title);
+        }
+        // chapters named like the end credits ("Credits", "Ending", "ED", "Outro")
+        static const QRegularExpression creditsName(u"\\b(credits?|ending|ed\\s*\\d*|outro|closing)\\b"_s, QRegularExpression::CaseInsensitiveOption);
+        m_creditsChapters.clear();
+        for (const auto &c : std::as_const(chaptersList)) {
+            if (creditsName.match(c.title).hasMatch()) {
+                m_creditsChapters.append(c.startTime);
+            }
         }
         m_chaptersModel->setChapters(chaptersList);
         m_chaptersModel->setStartTimeToTitleMap(startTimeToTitleMap);
@@ -668,6 +695,143 @@ void MpvItem::onAsyncReply(const QVariant &data, mpv_event event)
     case AsyncIds::AddSubtitleTrack: {
         loadTracks(getProperty(MpvProperties::self()->TrackList).toList());
     }
+    }
+}
+
+namespace
+{
+enum class TrackLanguage {
+    Unknown,
+    English,
+    Other,
+};
+
+TrackLanguage trackLanguage(const Track &track)
+{
+    const auto lang = track.lang.toLower();
+    if (lang == u"en"_s || lang == u"eng"_s || lang == u"english"_s || lang.startsWith(u"en-"_s) || lang.startsWith(u"en_"_s)) {
+        return TrackLanguage::English;
+    }
+    if (!lang.isEmpty() && lang != u"und"_s) {
+        return TrackLanguage::Other;
+    }
+    // no language tag, the track title sometimes says it
+    const auto title = track.title.toLower();
+    if (title.contains(u"english"_s)) {
+        return TrackLanguage::English;
+    }
+    if (title.contains(u"japanese"_s) || title.contains(u"korean"_s) || title.contains(u"french"_s) || title.contains(u"spanish"_s)
+        || title.contains(u"german"_s) || title.contains(u"italian"_s) || title.contains(u"chinese"_s)) {
+        return TrackLanguage::Other;
+    }
+    return TrackLanguage::Unknown;
+}
+
+// an audio track that is not the episode's own sound: commentary, audio description
+bool isSideAudio(const Track &track)
+{
+    if (track.isForImpaired) {
+        return true;
+    }
+    const auto title = track.title.toLower();
+    static const QStringList words{u"commentary"_s, u"comment"_s, u"description"_s, u"descriptive"_s, u"described"_s,
+                                   u"director"_s, u"isolated"_s, u"visually impaired"_s};
+    for (const auto &word : words) {
+        if (title.contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// subtitles that only cover signs, songs or foreign lines, not what is said
+bool isPartialSubtitle(const Track &track)
+{
+    if (track.isForced) {
+        return true;
+    }
+    const auto title = track.title.toLower();
+    static const QStringList words{u"sign"_s, u"song"_s, u"forced"_s, u"karaoke"_s, u"lyrics"_s, u"s&s"_s, u"s & s"_s, u"commentary"_s};
+    for (const auto &word : words) {
+        if (title.contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+}
+
+// English audio whenever the file has an English track, with subtitles off.
+// Subtitles are only turned on when the audio is known to be in another language.
+// Preferences set in the Audio/Subtitles settings pages take precedence.
+void MpvItem::applyEnglishAudioDefaults()
+{
+    if (!LibrarySettings::englishAudioDefaults()) {
+        return;
+    }
+    const bool userAudioPreference = AudioSettings::preferredTrack() > 0 || !AudioSettings::preferredLanguage().trimmed().isEmpty();
+    const bool userSubsPreference = SubtitlesSettings::preferredTrack() > 0 || !SubtitlesSettings::preferredLanguage().trimmed().isEmpty();
+
+    // The main English track: not commentary or audio description; of several, the one the
+    // file marks as default, else the first. Whatever the file's own default language is.
+    int englishAudioId = -1;
+    bool englishIsDefault = false;
+    bool hasOtherLanguageAudio = false;
+    for (int row = 0; row < m_audioTracksModel->rowCount(); ++row) {
+        const auto track = m_audioTracksModel->track(row);
+        const auto language = trackLanguage(track);
+        if (language == TrackLanguage::English && !isSideAudio(track)) {
+            if (englishAudioId < 0 || (track.isDefault && !englishIsDefault)) {
+                englishAudioId = track.trackid;
+                englishIsDefault = track.isDefault;
+            }
+        }
+        if (language == TrackLanguage::Other) {
+            hasOtherLanguageAudio = true;
+        }
+    }
+
+    if (!userAudioPreference && englishAudioId > 0) {
+        setProperty(MpvProperties::self()->AudioId, englishAudioId);
+    }
+
+    if (userSubsPreference) {
+        return;
+    }
+
+    if (englishAudioId > 0 || !hasOtherLanguageAudio) {
+        // English audio, or nothing says the audio is foreign
+        setProperty(MpvProperties::self()->SubtitleId, u"no"_s);
+        return;
+    }
+
+    // Foreign audio only: English subtitles, the full ones rather than "signs & songs";
+    // without any English subtitles the first subtitle track.
+    int subtitleId = -1;
+    int partialEnglishId = -1;
+    int firstId = -1;
+    // row 0 is the "None" track
+    for (int row = 1; row < m_subtitleTracksModel->rowCount(); ++row) {
+        const auto track = m_subtitleTracksModel->track(row);
+        if (firstId < 0) {
+            firstId = track.trackid;
+        }
+        if (trackLanguage(track) != TrackLanguage::English) {
+            continue;
+        }
+        if (!isPartialSubtitle(track)) {
+            subtitleId = track.trackid;
+            break;
+        }
+        if (partialEnglishId < 0) {
+            partialEnglishId = track.trackid;
+        }
+    }
+    if (subtitleId < 0) {
+        subtitleId = partialEnglishId > 0 ? partialEnglishId : firstId;
+    }
+    if (subtitleId > 0) {
+        setProperty(MpvProperties::self()->SubtitleId, subtitleId);
     }
 }
 
@@ -724,6 +888,78 @@ void MpvItem::updateTaskbarPlaybackProgress()
         QDBusConnection::sessionBus().send(msg);
     });
 #endif
+}
+
+bool MpvItem::isFinished()
+{
+    if (duration() < 1) {
+        return false;
+    }
+    if (position() >= duration() * FINISHED_FRACTION || position() >= duration() - 10) {
+        return true;
+    }
+    // the credits were reached
+    const double credits = creditsStart();
+    return credits > 0 && position() >= credits;
+}
+
+// Where the credits of the playing file start, 0 if that is not known. The same point at which
+// the "Next Episode" button appears (SkipButton.qml): the file's credits chapter, else what the
+// analysis of the season found (sound, picture); a start marked by hand, or one replacing a
+// wrong chapter, comes before the chapter.
+double MpvItem::creditsStart()
+{
+    if (duration() < 1) {
+        return 0;
+    }
+    const double earliest = duration() * 0.5;
+
+    double chapterStart = 0;
+    for (const double start : std::as_const(m_creditsChapters)) {
+        if (start >= earliest) {
+            chapterStart = start;
+            break;
+        }
+    }
+
+    double foundStart = 0;
+    bool foundFirst = false;
+    if (currentUrl().isLocalFile()) {
+        const auto ranges = IntroStore::instance()->rangesFor(currentUrl().toLocalFile());
+        const auto credits = ranges.value(u"credits"_s).toMap();
+        if (credits.contains(u"start"_s) && credits.value(u"start"_s).toDouble() >= earliest) {
+            foundStart = credits.value(u"start"_s).toDouble();
+            foundFirst = ranges.value(u"creditsOverridesChapter"_s).toBool();
+        }
+    }
+
+    if (foundStart > 0 && (foundFirst || chapterStart <= 0)) {
+        return foundStart;
+    }
+    return chapterStart;
+}
+
+void MpvItem::rememberProgress()
+{
+    const auto path = currentUrl().isLocalFile() ? currentUrl().toLocalFile() : QString{};
+    if (isFinished()) {
+        // next time it starts from the beginning instead of resuming at the credits
+        resetTimePosition();
+        WatchHistory::instance()->markWatched(path);
+    } else {
+        saveTimePosition();
+        WatchHistory::instance()->notePlaying(path);
+        // for the progress line on the episode's thumbnail
+        WatchHistory::instance()->noteProgress(path, position() / duration());
+    }
+}
+
+void MpvItem::rememberProgressNow()
+{
+    if (!finishedLoading() || duration() < 1) {
+        return;
+    }
+    rememberProgress();
 }
 
 void MpvItem::saveTimePosition()
@@ -787,12 +1023,7 @@ void MpvItem::setTrack(int row, TrackType type)
         auto track = m_audioTracksModel->track(row);
         setProperty(MpvProperties::self()->AudioId, track.trackid);
         m_audioTracksModel->setActiveRow(row);
-        auto msg = i18nc(
-            "@info:tooltip; %1 is the track number, "
-            "%2 is a string in the form: `track.title track.language track.codec`",
-            "Audio: %1 %2",
-            row + 1,
-            track.display());
+        auto msg = i18nc("@info:tooltip osd; %1 is the language of the track", "Audio track: %1", m_audioTracksModel->displayName(row));
         OsdUtils::instance().message(msg, OsdUtils::Context::MpvTrack);
         break;
     }
@@ -801,15 +1032,10 @@ void MpvItem::setTrack(int row, TrackType type)
         setProperty(MpvProperties::self()->SubtitleId, track.trackid);
         m_subtitleTracksModel->setActiveRow(row);
         if (row == 0) {
-            auto msg = i18nc("@info:tooltip; osd message when no sub is selected", "Subtitle: none");
+            auto msg = i18nc("@info:tooltip; osd message when no sub is selected", "Subtitle track: Disable");
             OsdUtils::instance().message(msg, OsdUtils::Context::MpvTrack);
         } else {
-            auto msg = i18nc(
-                "@info:tooltip; %1 is the track number, "
-                "%2 is a string in the form: `track.title track.language track.codec`",
-                "Subtitle: %1 %2",
-                row,
-                track.display());
+            auto msg = i18nc("@info:tooltip osd; %1 is the language of the track", "Subtitle track: %1", m_subtitleTracksModel->displayName(row));
             OsdUtils::instance().message(msg, OsdUtils::Context::MpvTrack);
         }
         break;
@@ -826,7 +1052,7 @@ void MpvItem::setTrack(int row, TrackType type)
                 "%2 is a string in the form: `track.title track.language track.codec`",
                 "Subtitle: %1 %2",
                 row,
-                track.display());
+                m_subtitleTracksModel->displayName(row));
             OsdUtils::instance().message(msg, OsdUtils::Context::MpvTrack);
         }
         break;

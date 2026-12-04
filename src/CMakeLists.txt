@@ -68,12 +68,14 @@ if (CMAKE_SYSTEM_NAME IN_LIST DBUS_PLATFORMS)
 endif()
 
 add_subdirectory(Database)
+add_subdirectory(Library)
 add_subdirectory(Playlist)
 add_subdirectory(Settings)
 add_subdirectory(Transcript)
 add_subdirectory(Utilities)
 add_subdirectory(YouTube)
 add_subdirectory(framedecoder)
+add_subdirectory(introscan)
 
 set_source_files_properties(qml/Models.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -89,6 +91,9 @@ qt_add_qml_module(haruna
         qml/MenuBarLoader.qml
         qml/MpvVideo.qml
         qml/Osd.qml
+        qml/MarkIntroPanel.qml
+        qml/PlayBarButton.qml
+        qml/SkipButton.qml
         qml/VolumeSlider.qml
         qml/Main.qml
         qml/Models.qml
@@ -127,6 +132,7 @@ qt_add_qml_module(haruna
 
     DEPENDENCIES
         org.kde.haruna.playlist
+        org.kde.haruna.library
 
     RESOURCES
         ${COMPILED_SHADERS}
@@ -169,6 +175,7 @@ target_link_libraries(haruna PRIVATE
 
     Haruna::Database
     Haruna::FrameDecoder
+    Haruna::Library
     Haruna::Playlist
     Haruna::Settings
     Haruna::Transcript

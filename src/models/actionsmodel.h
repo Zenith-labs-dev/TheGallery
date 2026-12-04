@@ -153,6 +153,13 @@ Q_SIGNALS:
     void rotateCounterClockwiseAction();
     void volumeUpAction();
     void volumeDownAction();
+    void seekForwardArrowAction();
+    void seekBackwardArrowAction();
+    void volumeUpArrowAction();
+    void volumeDownArrowAction();
+    void seekForwardLongAction();
+    void seekBackwardLongAction();
+    void showTimeAction();
     void zoomInAction();
     void zoomOutAction();
     void zoomResetAction();

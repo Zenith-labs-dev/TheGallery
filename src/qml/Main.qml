@@ -15,6 +15,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.config as KConfig
 
 import org.kde.haruna
+import org.kde.haruna.library
 import org.kde.haruna.playlist
 import org.kde.haruna.transcript
 import org.kde.haruna.utilities
@@ -28,9 +29,61 @@ ApplicationWindow {
     property int previousVisibility: Window.Windowed
     property Kirigami.InlineMessage errorBox: null
     property var acceptedSubtitleTypes: ["application/x-subrip", "text/x-ssa", "text/x-microdvd"]
+    // true while the library (home screen or a show's page) covers the player
+    property bool libraryOpen: LibrarySettings.showOnStartup && CommandLineOptions.startupUrls.length === 0
+    readonly property string libraryBackText: libraryView.currentTitleName !== ""
+        ? KI18n.i18nc("@action:button %1 is the name of a show", "Back to %1", libraryView.currentTitleName)
+        : KI18n.i18nc("@action:button", "Back to Library")
+
+    // The player's Back buttons. Shares the library's short lock, so the clicks of
+    // one double-click can't also press the library's Back button that appears in its place.
+    function backFromPlayer() : void {
+        if (libraryView.navigationAllowed()) {
+            appWindow.showLibrary()
+        }
+    }
+
+    function showLibrary() : void {
+        // so the episode's progress line is up to date when its page appears
+        mpv.rememberProgressNow()
+        mpv.pause = true
+        appWindow.libraryOpen = true
+    }
+
+    // Plays the episode before/after the playing one in the library's order (N and P keys).
+    // Returns false when the playing file is not an episode of the open show, the playlist decides then.
+    function playLibraryNeighbour(delta: int) : bool {
+        if (appWindow.libraryOpen) {
+            // browsing the library, nothing should start playing behind it
+            return true
+        }
+        const neighbour = libraryView.adjacentEpisode(mpv.currentUrl.toString(), delta)
+        if (neighbour === null) {
+            return false
+        }
+        if (neighbour !== "") {
+            appWindow.openFile(neighbour, RecentFilesModel.OpenedFrom.Playlist)
+        }
+        return true
+    }
+
+    // { show, episode } when url is an episode of the show open in the library, else null (for the play bar)
+    function libraryEpisodeInfo(url: string) : var {
+        return libraryView.episodeInfo(url)
+    }
+
+    function playFromLibrary(path: string) : void {
+        appWindow.libraryOpen = false
+        appWindow.openFile(path, RecentFilesModel.OpenedFrom.Other)
+        mpv.focus = true
+    }
 
     function initPlaylist() : void {
         if (!playlist.isReady || !mpv.isReady) {
+            return
+        }
+        if (appWindow.libraryOpen && CommandLineOptions.startupUrls.length === 0) {
+            // starting on the library home screen, nothing should start playing behind it
             return
         }
         playlist.manager.initialize(CommandLineOptions.startupUrls)
@@ -85,7 +138,9 @@ ApplicationWindow {
     objectName: "HarunaMainWindow"
 
     visible: true
-    title: mpv.mediaTitle || KI18n.i18nc("@title:window", "Haruna")
+    title: appWindow.libraryOpen
+           ? KI18n.i18nc("@title:window", "Library")
+           : mpv.mediaTitle || KI18n.i18nc("@title:window", "Haruna")
     width: 1000
     height: 600
     minimumWidth: 400
@@ -101,6 +156,10 @@ ApplicationWindow {
         const hasFileToOpen = hasCommandLineFile || (PlaybackSettings.openLastPlayedFile && hasLastPlayedFile)
         if (GeneralSettings.fullscreenOnStartUp && hasFileToOpen) {
             toggleFullScreen()
+        } else if (appWindow.libraryOpen) {
+            // starting on the library home screen: always maximised (the panel stays visible),
+            // whatever size the window was closed at
+            appWindow.showMaximized()
         }
     }
 
@@ -177,6 +236,7 @@ ApplicationWindow {
         id: mpv
 
         playlistsManager: playlist.manager
+        enabled: !appWindow.libraryOpen
 
         width: appWindow.contentItem.width
         height: appWindow.isFullScreen()
@@ -234,6 +294,7 @@ ApplicationWindow {
         id: transcript
 
         m_mpv: mpv
+        enabled: !appWindow.libraryOpen
         height: mpv.height
         mainWindowWidth: appWindow.width
         fsScale: appWindow.isFullScreen() && PlaylistSettings.bigFontFullscreen ? 1.36 : 1
@@ -245,6 +306,7 @@ ApplicationWindow {
         property bool isReady: false
 
         m_mpv: mpv
+        enabled: !appWindow.libraryOpen
         height: mpv.height
         mainWindowWidth: appWindow.width
         fsScale: appWindow.isFullScreen() && PlaylistSettings.bigFontFullscreen ? 1.36 : 1
@@ -259,11 +321,160 @@ ApplicationWindow {
         id: footerItem
 
         anchors.bottom: appWindow.contentItem.bottom
+        enabled: !appWindow.libraryOpen
 
         m_mpv: mpv
         playlistsManager: playlist.manager
         m_menuBarLoader: menuBarLoader
         m_header: headerItem
+    }
+
+    // Back button over the video, for when the header is hidden (e.g. fullscreen).
+    // Like the play bar it is hover only: it shows while the mouse is at the top of the screen,
+    // moving the mouse elsewhere doesn't bring it up.
+    Button {
+        id: floatingBackButton
+
+        property bool mouseActive: false
+
+        x: Kirigami.Units.largeSpacing
+        y: Kirigami.Units.largeSpacing
+        z: 40
+        text: appWindow.libraryBackText
+        icon.name: "go-previous"
+        focusPolicy: Qt.NoFocus
+        visible: opacity > 0
+        opacity: !appWindow.libraryOpen && !headerItem.visible && (mouseActive || hovered) ? 1 : 0
+        // a single click, like the library's Back buttons
+        onClicked: appWindow.backFromPlayer()
+
+        Behavior on opacity {
+            NumberAnimation { duration: Kirigami.Units.shortDuration }
+        }
+
+        Timer {
+            id: floatingBackButtonTimer
+
+            interval: 600
+            onTriggered: floatingBackButton.mouseActive = false
+        }
+
+        Connections {
+            target: mpv
+            function onMousePositionChanged(x, y) {
+                if (y < floatingBackButton.height + Kirigami.Units.largeSpacing * 4) {
+                    floatingBackButtonTimer.stop()
+                    floatingBackButton.mouseActive = true
+                } else if (floatingBackButton.mouseActive && !floatingBackButtonTimer.running) {
+                    floatingBackButtonTimer.start()
+                }
+            }
+        }
+    }
+
+    // "Skip Intro" / "Next Episode" in the bottom right of the video, above the play bar
+    // when that is showing over the video (full screen)
+    SkipButton {
+        id: skipButton
+
+        readonly property int margin: Kirigami.Units.gridUnit * 2
+        readonly property bool barOverVideo: appWindow.isFullScreen() && footerItem.footerState === "visible"
+
+        m_mpv: mpv
+        x: mpv.x + mpv.width - width - margin
+        y: mpv.y + mpv.height - height - margin - (barOverVideo ? footerItem.height : 0)
+        z: 45
+        enabled: !appWindow.libraryOpen
+
+        onSkipTo: function(seconds) {
+            mpv.command(["seek", seconds, "absolute"])
+        }
+        // a next episode in the library's order
+        hasNextEpisode: !!libraryView.adjacentEpisode(mpv.currentUrl.toString(), 1)
+
+        onSkipCredits: function(creditsEnd) {
+            // the credits were reached: the episode counts as watched before the next one starts
+            mpv.rememberProgressNow()
+            const next = libraryView.adjacentEpisode(mpv.currentUrl.toString(), 1)
+            if (next) {
+                // "Next Episode"
+                appWindow.openFile(next, RecentFilesModel.OpenedFrom.Playlist)
+            } else {
+                // "Back to show": the last episode, back to the show's page
+                appWindow.showLibrary()
+            }
+        }
+    }
+
+    LibraryView {
+        id: libraryView
+
+        anchors.fill: parent
+        z: 50
+        visible: appWindow.libraryOpen
+        onPlayRequested: function(path) {
+            appWindow.playFromLibrary(path)
+        }
+        onSettingsRequested: HarunaApp.actions.configureAction.trigger()
+        onMarkIntroRequested: function(path) {
+            appWindow.playFromLibrary(path)
+            markIntroPanel.begin(path, "intro")
+        }
+        onMarkCreditsRequested: function(path) {
+            appWindow.playFromLibrary(path)
+            markIntroPanel.begin(path, "credits")
+        }
+    }
+
+    // TEMPORARY: opens the spacing tuning panel
+    Shortcut {
+        sequence: "Ctrl+Shift+T"
+        context: Qt.ApplicationShortcut
+        onActivated: libraryView.openTuningPanel()
+    }
+
+    Connections {
+        target: settingsLoader
+        function onTuningPanelRequested() {
+            libraryView.openTuningPanel()
+        }
+    }
+
+    // "Mark intro…": shown at the top of the video while marking
+    MarkIntroPanel {
+        id: markIntroPanel
+
+        m_mpv: mpv
+        x: mpv.x + (mpv.width - width) / 2
+        y: mpv.y + Kirigami.Units.gridUnit * 2
+        z: 46
+        enabled: !appWindow.libraryOpen
+
+        onSaved: function(episode, mode, start, end) {
+            const season = libraryView.seasonOf(episode)
+            if (!season) {
+                return
+            }
+            if (mode === "credits") {
+                IntroStore.setManualCredits(season.episodes, season.name, episode, start)
+            } else {
+                IntroStore.setManualIntro(season.episodes, season.name, episode, start, end)
+            }
+        }
+    }
+
+    // leaving the player ends marking
+    onLibraryOpenChanged: {
+        if (appWindow.libraryOpen) {
+            markIntroPanel.cancel()
+        }
+    }
+
+    // the analysis of the rest of the library waits while a video is playing
+    Binding {
+        target: IntroStore
+        property: "playbackActive"
+        value: !appWindow.libraryOpen && !mpv.pause && mpv.duration > 0
     }
 
     Actions {
@@ -439,6 +650,18 @@ ApplicationWindow {
 
     Connections {
         target: mpv
+        function onCurrentUrlChanged() {
+            // a file opened any other way (open dialog, drag & drop, another app) shows the player
+            if (mpv.currentUrl.toString() !== "") {
+                appWindow.libraryOpen = false
+            }
+        }
+        function onPauseChanged() {
+            // nothing plays behind the library
+            if (appWindow.libraryOpen && !mpv.pause) {
+                mpv.pause = true
+            }
+        }
         function onOpenPlaylist() {
             playlist.state = "visible"
         }

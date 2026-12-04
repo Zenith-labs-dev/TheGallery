@@ -15,6 +15,7 @@ import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 
 import org.kde.haruna
+import org.kde.haruna.library
 import org.kde.haruna.utilities
 import org.kde.haruna.settings
 
@@ -69,12 +70,43 @@ RowLayout {
 
         Layout.fillWidth: true
 
-        handle: Item { visible: false }
+        // slightly thicker while the mouse is over the bar
+        readonly property bool active: progressBarMouseArea.containsMouse || slider.pressed
+        readonly property int trackHeight: Tuning.values.seekThickness + (active ? 2 : 0)
 
-        background: Rectangle {
+        // a small handle that appears on hover
+        handle: Rectangle {
+            x: slider.visualPosition * slider.availableWidth - width / 2
+            y: (slider.availableHeight - height) / 2
+            z: 300
+            width: 14
+            height: 14
+            radius: 7
+            color: "#ffffff"
+            visible: slider.active && root.m_mpv.duration > 0
+        }
+
+        // the whole height reacts to the mouse, the bar itself is drawn in its middle
+        background: Item {
             id: progressBarBG
-            color: Kirigami.Theme.alternateBackgroundColor
             scale: slider.mirrored ? -1 : 1
+
+            // Muon Dark: "seek bar" as the part not watched yet
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                height: slider.trackHeight
+                radius: height / 2
+                color: "#323232"
+
+                // the watched part, clearly brighter; Muon Dark: "buttons active"
+                Rectangle {
+                    width: slider.position * parent.width
+                    height: parent.height
+                    radius: parent.radius
+                    color: "#e1e1e1"
+                }
+            }
 
             Rectangle {
                 id: loopIndicator
@@ -101,14 +133,8 @@ RowLayout {
                     z: 200
                     width: end / root.m_mpv.duration * progressBarBG.width - x
                     height: 2
-                    color: Qt.darker(Kirigami.Theme.highlightColor, 1.5)
+                    color: "#787878"
                 }
-            }
-
-            Rectangle {
-                width: slider.position * parent.width
-                height: parent.height
-                color: Kirigami.Theme.highlightColor
             }
 
             Rectangle {
@@ -264,10 +290,10 @@ RowLayout {
                 x: slider.mirrored
                    ? progressBarBG.width - (startTime / root.m_mpv.duration * progressBarBG.width)
                    : startTime / root.m_mpv.duration * progressBarBG.width
-                y: 0
-                height: slider.height
+                y: (slider.height - height) / 2
+                height: slider.trackHeight + 4
                 width: 2
-                color: Kirigami.Theme.textColor
+                color: "#787878"
             }
         }
 

@@ -17,6 +17,11 @@ Menu {
     required property MpvVideo m_mpv
 
     property TracksModel model: m_mpv.audioTracksModel
+    // false: clicking the track that is playing keeps it, instead of turning the audio off
+    property bool canTurnOff: true
+
+    // a track was clicked
+    signal chosen()
 
     enabled: model.rowCount > 0
 
@@ -42,7 +47,16 @@ Menu {
             checked: delegate.trackId === root.m_mpv.audioId
             text: delegate.displayText
             onTriggered: {
-                root.m_mpv.audioId = delegate.trackId === root.m_mpv.audioId ? -1 : delegate.trackId
+                if (delegate.trackId === root.m_mpv.audioId) {
+                    if (root.canTurnOff) {
+                        root.m_mpv.audioId = -1
+                    }
+                } else {
+                    root.m_mpv.audioId = delegate.trackId
+                }
+                // clicking a checkable item flips its tick: the tick follows the track that is playing again
+                delegate.checked = Qt.binding(() => delegate.trackId === root.m_mpv.audioId)
+                root.chosen()
             }
         }
     }

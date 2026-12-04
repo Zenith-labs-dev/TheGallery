@@ -46,7 +46,7 @@ ToolButton {
                     Qt.openUrlExternally(link)
                 }
                 HoverHandler {
-                    cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: Qt.ArrowCursor
                 }
             }
         }

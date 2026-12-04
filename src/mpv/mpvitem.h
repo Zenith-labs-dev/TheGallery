@@ -22,6 +22,10 @@ class MpvItem : public MpvAbstractItem
     QML_ELEMENT
 
 public:
+    // saves how far playback is right now (also done every few seconds while playing)
+    Q_INVOKABLE void rememberProgressNow();
+
+public:
     explicit MpvItem(QQuickItem *parent = nullptr);
     ~MpvItem();
 
@@ -242,6 +246,12 @@ private:
     double loadTimePosition();
     void resetTimePosition();
     void loadTracks(const QList<QVariant> &tracks);
+    void applyEnglishAudioDefaults();
+    double creditsStart();
+    // watched about 95% of it, or reached its credits
+    bool isFinished();
+    // saves the position, or forgets it and marks the file as watched once it is finished
+    void rememberProgress();
     void onAsyncReply(const QVariant &data, mpv_event event);
     void onChapterChanged();
     void updateTaskbarPlaybackProgress();
@@ -275,6 +285,10 @@ private:
     QUrl m_currentUrl;
     std::unique_ptr<ChaptersModel> m_chaptersModel;
     bool m_finishedLoading{false};
+    // set when a file is loaded, so track defaults are applied once per file
+    bool m_applyTrackDefaults{false};
+    // start times of the chapters of the current file that are named like end credits
+    QList<double> m_creditsChapters;
     std::unique_ptr<QTimer> m_saveTimePositionTimer;
     PlaybackState m_playbackState{PlaybackState::Stopped};
     PlaylistsManager *m_playlistsManager = nullptr;

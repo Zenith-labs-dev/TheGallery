@@ -20,7 +20,6 @@ Item {
 
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton
-        cursorShape: Qt.SizeHorCursor
         hoverEnabled: true
 
         drag {

@@ -1,0 +1,76 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Haruna contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef LIBRARY_H
+#define LIBRARY_H
+
+#include <QObject>
+#include <QUrl>
+#include <QVariant>
+#include <QtQml/qqmlregistration.h>
+
+/**
+ * Scans the configured library folders for shows and movies.
+ *
+ * The media folders are treated as strictly read-only: this class only ever
+ * lists directories. Everything it stores (the scan cache) goes into the
+ * application's own cache folder.
+ *
+ * Layout it understands:
+ *   <library folder>/<Show>/<episode files>
+ *   <library folder>/<Show>/<Season folder>/<episode files>
+ *   <library folder>/<movie file>
+ * Anything nested deeper than a season folder is ignored.
+ */
+class Library : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+
+    // list of { name, titles: [ title ] }, one per library folder
+    // title = { name, path, poster, firstVideo, isMovie, episodeCount, seasons: [ { name, episodes: [ { name, path } ] } ] }
+    Q_PROPERTY(QVariantList categories READ categories NOTIFY categoriesChanged)
+    Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
+    Q_PROPERTY(QStringList folders READ folders NOTIFY foldersChanged)
+    Q_PROPERTY(QStringList missingFolders READ missingFolders NOTIFY categoriesChanged)
+    Q_PROPERTY(int titleCount READ titleCount NOTIFY categoriesChanged)
+
+public:
+    explicit Library(QObject *parent = nullptr);
+
+    QVariantList categories() const;
+    bool scanning() const;
+    QStringList folders() const;
+    QStringList missingFolders() const;
+    int titleCount() const;
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void addFolder(const QUrl &folder);
+    Q_INVOKABLE void removeFolder(const QString &folder);
+
+Q_SIGNALS:
+    void categoriesChanged();
+    void scanningChanged();
+    void foldersChanged();
+
+private:
+    struct ScanResult {
+        QVariantList categories;
+        QStringList missingFolders;
+    };
+    static ScanResult scan(const QStringList &folders);
+    static QString cacheFilePath();
+    void loadCache();
+    void saveCache() const;
+    void setResult(const ScanResult &result);
+
+    QVariantList m_categories;
+    QStringList m_missingFolders;
+    bool m_scanning{false};
+    bool m_rescanQueued{false};
+};
+
+#endif // LIBRARY_H

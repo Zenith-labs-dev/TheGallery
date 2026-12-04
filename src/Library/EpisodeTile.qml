@@ -1,0 +1,142 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Haruna contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import QtQuick
+import QtQuick.Controls
+
+import org.kde.kirigami as Kirigami
+
+// An episode: its thumbnail (the file manager's, with the film strip) and its name under it
+Item {
+    id: root
+
+    required property string name
+    required property string path
+    required property int number
+    required property EpisodeThumbnails thumbnails
+
+    // the episode to continue with: it keeps a highlight (Muon's accent colour)
+    property bool current: false
+    property string thumbnail: ""
+    // how much of the episode was watched: 0 never started, 1 to the end
+    property real progress: WatchHistory.progress(root.path)
+    // thumbnails are 256 pixels wide, shown at that size they are sharp
+    property int thumbnailWidth: 256
+    // the frame and the progress line grow and shrink with the thumbnail
+    readonly property real sizeFactor: thumbnailWidth / 256
+
+    // double-click, like the other tiles; a single click does nothing
+    signal activated()
+    signal contextMenuRequested()
+
+    width: thumbnailWidth
+    height: frame.height + Kirigami.Units.smallSpacing + label.height
+
+    Component.onCompleted: root.thumbnail = root.thumbnails.request(root.path)
+
+    // follows what is played: up to date as soon as the page shows again
+    Connections {
+        target: WatchHistory
+        function onChanged() {
+            root.progress = WatchHistory.progress(root.path)
+        }
+    }
+
+    Connections {
+        target: root.thumbnails
+        function onReady(path, url) {
+            if (path === root.path) {
+                root.thumbnail = url
+            }
+        }
+    }
+
+    // The thumbnail in its frame (dark until it is ready): slightly rounded corners, a thin
+    // border (thicker under the mouse and on the episode to continue with) and a soft shadow.
+    Kirigami.ShadowedImage {
+        id: frame
+
+        readonly property bool marked: mouseArea.containsMouse || root.current
+
+        width: root.thumbnailWidth
+        height: Math.round(root.thumbnailWidth * 9 / 16)
+        radius: Math.round(6 * root.sizeFactor)
+        color: "#121212"
+        border.width: marked ? 3 : 1
+        border.color: !marked ? "#3c3c3c" : (root.current && !mouseArea.containsMouse ? "#5ad2d2" : "#ffffff")
+        shadow.size: 12
+        shadow.yOffset: 3
+        shadow.color: Qt.rgba(0, 0, 0, 0.7)
+        source: root.thumbnail
+        asynchronous: true
+        fillMode: Image.PreserveAspectFit
+
+        // How far the episode was watched: a thin line along the bottom, inside the frame.
+        // Nothing for an episode that was never started.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Math.round(7 * root.sizeFactor)
+            anchors.rightMargin: Math.round(7 * root.sizeFactor)
+            anchors.bottomMargin: Math.round(6 * root.sizeFactor)
+            height: Math.max(2, Math.round(4 * root.sizeFactor))
+            radius: height / 2
+            visible: root.progress > 0
+            // faint dark track
+            color: Qt.rgba(0, 0, 0, 0.6)
+
+            // Muon Dark's accent; a just started episode still shows a sliver
+            Rectangle {
+                width: Math.max(parent.height, Math.round(parent.width * root.progress))
+                height: parent.height
+                radius: parent.radius
+                color: "#5ad2d2"
+            }
+        }
+    }
+
+    Label {
+        id: label
+
+        anchors.top: frame.bottom
+        anchors.topMargin: Kirigami.Units.smallSpacing
+        width: root.thumbnailWidth
+        // always room for two lines, so that rows line up
+        height: fontMetrics.lineSpacing * 2
+        font.pointSize: Tuning.values.episodeTextSize
+        text: "%1. %2".arg(root.number).arg(root.name)
+        textFormat: Text.PlainText
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+
+        FontMetrics {
+            id: fontMetrics
+
+            font: label.font
+        }
+    }
+
+    MouseArea {
+        id: mouseArea
+
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: function(mouse) {
+            if (mouse.button === Qt.RightButton) {
+                root.contextMenuRequested()
+            }
+        }
+        onDoubleClicked: function(mouse) {
+            if (mouse.button === Qt.LeftButton) {
+                root.activated()
+            }
+        }
+    }
+}

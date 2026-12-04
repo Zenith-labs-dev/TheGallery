@@ -13,6 +13,7 @@ import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 
 import org.kde.haruna
+import org.kde.haruna.library
 import org.kde.haruna.settings
 
 ToolBar {
@@ -27,7 +28,10 @@ ToolBar {
     position: ToolBar.Header
     state: {
         const mainWindow = Window.window as Main
-        if (!mainWindow.isFullScreen() && GeneralSettings.showHeader) {
+        // The header only has the Back button now (and the menu button when the menu bar is
+        // hidden): with neither to show, e.g. in the library, an empty bar would be left over.
+        const hasContent = !mainWindow.libraryOpen || !root.m_menuBarLoader.visible
+        if (!mainWindow.isFullScreen() && GeneralSettings.showHeader && hasContent) {
             return "visible"
         } else {
             return "hidden"
@@ -44,6 +48,21 @@ ToolBar {
 
         width: parent.width
 
+        ToolButton {
+            text: (root.Window.window as Main).libraryBackText
+            icon.name: "go-previous"
+            icon.width: Tuning.values.backButtonSize
+            icon.height: Tuning.values.backButtonSize
+            // the style's own padding until it is changed in the tuning panel
+            padding: Tuning.isSet("backButtonPadding") ? Tuning.values.backButtonPadding : undefined
+            focusPolicy: Qt.NoFocus
+            visible: !(root.Window.window as Main).libraryOpen
+            display: root.isSmallSize ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+
+            // a single click, like the library's Back buttons
+            onClicked: (root.Window.window as Main).backFromPlayer()
+        }
+
         HamburgerMenu {
             m_mpv: root.m_mpv
             m_menuBarLoader: root.m_menuBarLoader
@@ -55,82 +74,8 @@ ToolBar {
             icon.height: root.buttonSize
         }
 
-        ToolButton {
-            action: HarunaApp.actions.openFileAction
-            focusPolicy: Qt.NoFocus
-            icon.width: root.buttonSize
-            icon.height: root.buttonSize
-        }
-
-        ToolButton {
-            action: HarunaApp.actions.openUrlAction
-            focusPolicy: Qt.NoFocus
-            icon.width: root.buttonSize
-            icon.height: root.buttonSize
-        }
-
-        ToolSeparator {}
-
-        ToolButton {
-            id: subtitleMenuButton
-
-            text: KI18n.i18nc("@action:intoolbar", "Subtitles")
-            icon.name: "add-subtitle"
-            icon.width: root.buttonSize
-            icon.height: root.buttonSize
-            focusPolicy: Qt.NoFocus
-            enabled: root.m_mpv.subtitleTracksModel.rowCount > 1
-            opacity: enabled ? 1.0 : 0.6
-            display: root.isSmallSize ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-
-            onReleased: {
-                subtitleMenu.visible = !subtitleMenu.visible
-            }
-
-            SubtitleTracksMenu {
-                id: subtitleMenu
-
-                m_mpv: root.m_mpv
-                isPrimarySubtitleMenu: true
-
-                y: parent.height
-            }
-        }
-
-        ToolButton {
-            text: KI18n.i18nc("@action:intoolbar", "Audio")
-            icon.name: "audio-volume-high"
-            icon.width: root.buttonSize
-            icon.height: root.buttonSize
-            focusPolicy: Qt.NoFocus
-            enabled: root.m_mpv.audioTracksModel.rowCount > 0
-            opacity: enabled ? 1.0 : 0.6
-            display: root.isSmallSize ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-
-            onReleased: {
-                audioMenu.visible = !audioMenu.visible
-            }
-
-            AudioTracksMenu {
-                id: audioMenu
-
-                m_mpv: root.m_mpv
-
-                y: parent.height
-                model: root.m_mpv.audioTracksModel
-            }
-        }
-
         Item {
             Layout.fillWidth: true
-        }
-
-        ToolButton {
-            action: HarunaApp.actions.configureAction
-            focusPolicy: Qt.NoFocus
-            icon.width: root.buttonSize
-            icon.height: root.buttonSize
-            display: root.isSmallSize ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
         }
     }
 

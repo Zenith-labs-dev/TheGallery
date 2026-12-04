@@ -26,6 +26,7 @@ MpvItem {
 
     property var window: Window.window
     property int preMinimizePlaybackState: MpvItem.PlaybackState.Playing
+    property alias mouseX: mouseArea.mouseX
     property alias mouseY: mouseArea.mouseY
     property bool isRemoteUrl: typeof currentUrl.toString() === "string" && currentUrl.toString().startsWith("http")
 
@@ -67,11 +68,14 @@ MpvItem {
         id: mouseArea
 
         property bool hideCursor: false
+        // the pointer is hidden after 2 seconds without movement over the video in full screen
+        readonly property bool cursorHidden: hideCursor && root.window.isFullScreen() && containsMouse && root.enabled
+
+        onCursorHiddenChanged: HarunaApp.setCursorHidden(cursorHidden)
 
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton | Qt.ForwardButton | Qt.BackButton
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: hideCursor && root.window.isFullScreen() ? Qt.BlankCursor : Qt.ArrowCursor
 
         onPositionChanged: {
             root.mousePositionChanged(mouseX, mouseY)
@@ -105,10 +109,30 @@ MpvItem {
                 actionName = model.getAction(MouseActionsModel.ScrollUp, modifier)
             } else if (wheel.angleDelta.y) {
                 actionName = model.getAction(MouseActionsModel.ScrollDown, modifier)
+            } else if (wheel.angleDelta.x > 0) {
+                // like VLC: the horizontal wheel jumps 3 seconds
+                actionName = "seekBackwardSmallAction"
+            } else if (wheel.angleDelta.x < 0) {
+                actionName = "seekForwardSmallAction"
             }
 
             if (actionName) {
                 HarunaApp.actions[actionName].trigger()
+            }
+        }
+
+        // A click whose button also has a double-click action (left: full screen) only counts
+        // as a single click once the double-click interval has passed without a second click.
+        Timer {
+            id: singleClickTimer
+
+            property string actionName: ""
+
+            interval: Application.styleHints.mouseDoubleClickInterval
+            onTriggered: {
+                if (actionName) {
+                    HarunaApp.actions[actionName].trigger()
+                }
             }
         }
 
@@ -129,13 +153,22 @@ MpvItem {
                 actionName = model.getAction(Qt.BackButton, modifier)
             }
 
-            if (actionName) {
-                HarunaApp.actions[actionName].trigger()
+            if (!actionName) {
+                return
             }
+            if (model.getAction(mouse.button, modifier, true)) {
+                // might be the first click of a double-click, wait and see
+                singleClickTimer.actionName = actionName
+                singleClickTimer.restart()
+                return
+            }
+            HarunaApp.actions[actionName].trigger()
         }
 
         onDoubleClicked: function(mouse) {
             focus = true
+            // it was a double-click: the pending single click must not happen
+            singleClickTimer.stop()
             const model = Models.mouseActionsModel
             let actionName
             let modifier = mouse.modifiers

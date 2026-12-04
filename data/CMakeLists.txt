@@ -30,4 +30,5 @@ ecm_install_icons(
 )
 
 install(FILES org.kde.haruna.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES color-schemes/MuonDark.colors DESTINATION ${KDE_INSTALL_DATADIR}/color-schemes)
 install(FILES org.kde.haruna.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})

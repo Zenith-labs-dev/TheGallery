@@ -47,7 +47,6 @@ Loader {
             AudioMenu {
                 m_mpv: root.m_mpv
             }
-            SettingsMenu {}
             HelpMenu {}
         }
     }
@@ -66,7 +65,6 @@ Loader {
             GlobalAudioMenu {
                 m_mpv: root.m_mpv
             }
-            GlobalSettingsMenu {}
             GlobalHelpMenu {}
         }
     }

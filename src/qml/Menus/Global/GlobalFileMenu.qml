@@ -19,24 +19,6 @@ Labs.Menu {
     title: KI18n.i18nc("@title:menu", "&File")
 
     Labs.MenuItem {
-        icon.name: HarunaApp.actions.openFileAction.icon.name
-        text: HarunaApp.actions.openFileAction.text
-        onTriggered: HarunaApp.actions.openFileAction.trigger()
-    }
-
-    Labs.MenuItem {
-        icon.name: HarunaApp.actions.openFolderAction.icon.name
-        text: HarunaApp.actions.openFolderAction.text
-        onTriggered: HarunaApp.actions.openFolderAction.trigger()
-    }
-
-    Labs.MenuItem {
-        icon.name: HarunaApp.actions.openUrlAction.icon.name
-        text: HarunaApp.actions.openUrlAction.text
-        onTriggered: HarunaApp.actions.openUrlAction.trigger()
-    }
-
-    Labs.MenuItem {
         icon.name: HarunaApp.actions.loadLastPlayedFileAction.icon.name
         text: HarunaApp.actions.loadLastPlayedFileAction.text
         onTriggered: HarunaApp.actions.loadLastPlayedFileAction.trigger()

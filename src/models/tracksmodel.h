@@ -20,6 +20,11 @@ struct Track {
     QString codec;
     std::optional<QUrl> externalPath;
     int streamIndex{-1};
+    // what the file says about the track
+    bool isDefault{false};
+    bool isForced{false};
+    // for the visually or hearing impaired (audio description, SDH)
+    bool isForImpaired{false};
 
     QString display() const
     {
@@ -57,6 +62,8 @@ public:
         CodecRole,
         ExternalPathRole,
         StreamIndexRole,
+        // the language in full ("English"), without the number that tells same-language tracks apart
+        LanguageNameRole,
     };
     Q_ENUM(Roles)
     // clang-format on
@@ -73,6 +80,12 @@ public:
     void addTrackId(int trackId);
     bool hasTrackId(int trackId);
     QString trackInfo(int row) const;
+    // What the track at row is called on screen: its language in full, in English ("English",
+    // "Japanese"), "Unknown" without a language tag. Tracks that would get the same name are
+    // numbered ("English", "English 2").
+    QString displayName(int row) const;
+    // full English name of an ISO 639 language code (2 or 3 letters), "Unknown" if there is none
+    static QString languageName(const QString &code);
 
     int activeRow() const;
     void setActiveRow(int newActiveTrack);

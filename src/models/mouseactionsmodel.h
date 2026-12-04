@@ -103,14 +103,15 @@ private:
     KSharedConfig::Ptr m_config;
     // clang-format off
     const QMap<QString, QString> m_defaultKeys{
-        {u"Left"_s,       u"playPauseAction"_s},
-        {u"Leftx2"_s,     u"toggleFullscreenAction"_s},
-        {u"Right"_s,      u"openContextMenuAction"_s},
-        {u"Middle"_s,     u"muteAction"_s},
-        {u"Forward"_s,    u"seekForwardSmallAction"_s},
-        {u"Back"_s,       u"seekBackwardSmallAction"_s},
-        {u"ScrollUp"_s,   u"volumeUpAction"_s},
-        {u"ScrollDown"_s, u"volumeDownAction"_s},
+        // click pauses, double-click toggles full screen, right-click opens the menu,
+        // the wheel changes the volume, Ctrl + wheel the subtitle size
+        {u"Left"_s,               u"playPauseAction"_s},
+        {u"Leftx2"_s,             u"toggleFullscreenAction"_s},
+        {u"Right"_s,              u"openContextMenuAction"_s},
+        {u"ScrollUp"_s,           u"volumeUpAction"_s},
+        {u"ScrollDown"_s,         u"volumeDownAction"_s},
+        {u"Control_ScrollUp"_s,   u"subtitleIncreaseFontSizeAction"_s},
+        {u"Control_ScrollDown"_s, u"subtitleDecreaseFontSizeAction"_s},
     };
     // clang-format on
 };

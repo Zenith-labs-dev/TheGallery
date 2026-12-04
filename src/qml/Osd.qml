@@ -22,7 +22,8 @@ Item {
 
         property int textWidth: Math.ceil(textMetrics.advanceWidth) + padding * 2
 
-        x: Kirigami.Units.largeSpacing
+        // top right corner, like VLC
+        x: Math.max(Kirigami.Units.largeSpacing, root.maxWidth - width - Kirigami.Units.largeSpacing)
         y: Kirigami.Units.largeSpacing
         width: textWidth > root.maxWidth ? root.maxWidth : undefined
         visible: false

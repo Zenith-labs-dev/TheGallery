@@ -17,21 +17,21 @@
       <default>toggleFullscreenAction</default>
     </entry>
     <entry name="Middle" type="String">
-      <default>muteAction</default>
+      <default></default>
     </entry>
     <entry name="Middlex2" type="String">
-      <default>configureAction</default>
+      <default></default>
     </entry>
     <entry name="Right" type="String">
       <default>openContextMenuAction</default>
     </entry>
     <entry name="Rightx2" type="String"></entry>
     <entry name="Forward" type="String">
-      <default>seekForwardSmallAction</default>
+      <default></default>
     </entry>
     <entry name="Forwardx2" type="String"></entry>
     <entry name="Back" type="String">
-      <default>seekBackwardSmallAction</default>
+      <default></default>
     </entry>
     <entry name="Backx2" type="String"></entry>
     <entry name="ScrollUp" type="String">

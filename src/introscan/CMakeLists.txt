@@ -1,0 +1,19 @@
+#
+# SPDX-FileCopyrightText: 2026 Haruna contributors
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+
+# haruna-introscan: finds the intro and the credits of the episodes of one season by
+# comparing audio fingerprints (Chromaprint). Run by the app in the background.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(CHROMAPRINT REQUIRED IMPORTED_TARGET libchromaprint)
+
+qt_add_executable(haruna-introscan main.cpp)
+
+target_link_libraries(haruna-introscan PRIVATE
+    Qt6::Core
+    PkgConfig::CHROMAPRINT
+)
+
+install(TARGETS haruna-introscan DESTINATION ${KDE_INSTALL_BINDIR})

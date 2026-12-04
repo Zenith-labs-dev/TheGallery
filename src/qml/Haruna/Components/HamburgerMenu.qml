@@ -52,18 +52,6 @@ ToolButton {
             onClosed: root.isOpen = menu.visible
             modal: true
 
-            MenuItem {
-                action: HarunaApp.actions.openFileAction
-                visible: root.position === HamburgerMenu.Position.Footer
-            }
-            MenuItem {
-                action: HarunaApp.actions.openFolderAction
-            }
-            MenuItem {
-                action: HarunaApp.actions.openUrlAction
-                visible: root.position === HamburgerMenu.Position.Footer
-            }
-
             Menu {
                 title: KI18n.i18nc("@title:menu", "Recent Files")
 
@@ -122,10 +110,6 @@ ToolButton {
 
             MenuSeparator {}
 
-            MenuItem {
-                action: HarunaApp.actions.configureAction
-                visible: root.position === HamburgerMenu.Position.Footer
-            }
             MenuItem { action: HarunaApp.actions.configureShortcutsAction }
             MenuItem { action: HarunaApp.actions.aboutHarunaAction }
 
@@ -144,7 +128,6 @@ ToolButton {
                 AudioMenu {
                     m_mpv: root.m_mpv
                 }
-                SettingsMenu {}
                 HelpMenu {}
             }
         }

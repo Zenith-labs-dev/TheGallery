@@ -104,7 +104,6 @@ TabButton {
             HoverHandler {
                 id: leftItemHover
 
-                cursorShape: root.index !== 0 ? Qt.OpenHandCursor : Qt.ArrowCursor
             }
 
             DragHandler {
@@ -112,7 +111,6 @@ TabButton {
 
                 acceptedButtons: Qt.LeftButton
                 dragThreshold: 10
-                cursorShape: active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                 enabled: root.index !== 0
 
                 target: root

@@ -8,6 +8,7 @@
 
 #include <QAbstractItemModel>
 #include <QApplication>
+#include <QCursor>
 #include <QCommandLineParser>
 #include <QDesktopServices>
 #include <QDir>
@@ -101,6 +102,9 @@ Application::Application()
 
     KLocalizedString::setApplicationDomain("haruna");
 
+    // the normal arrow everywhere, see setCursorHidden()
+    QGuiApplication::setOverrideCursor(Qt::ArrowCursor);
+
     setupWorkerThread();
     setupAboutData();
 
@@ -155,6 +159,11 @@ void Application::setupEventFilter(QObject *object)
     QObject::connect(m_appEventFilter.get(), &ApplicationEventFilter::altKeyReleased, this, [this]() {
         setIsAltKeyPressed(false);
     });
+}
+
+void Application::setCursorHidden(bool hidden)
+{
+    QGuiApplication::changeOverrideCursor(hidden ? Qt::BlankCursor : Qt::ArrowCursor);
 }
 
 void Application::setupWorkerThread()

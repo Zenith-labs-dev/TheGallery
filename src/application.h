@@ -59,6 +59,9 @@ public:
     void setIsAltKeyPressed(bool newIsAltKeyPressed);
 
     Q_INVOKABLE void setupEventFilter(QObject *object);
+    // The whole application shows the normal arrow cursor, whatever an item or control asks for
+    // (hand, I-beam, resize, ...). The only exception: hidden during full screen playback.
+    Q_INVOKABLE void setCursorHidden(bool hidden);
     Q_INVOKABLE QList<QUrl> urls();
     Q_INVOKABLE QUrl url(uint index);
     Q_INVOKABLE void addUrl(const QString &value);

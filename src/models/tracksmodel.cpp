@@ -8,6 +8,11 @@
 
 #include "tracksmodel.h"
 
+#include <QLocale>
+#include <QRegularExpression>
+
+#include <KLocalizedString>
+
 using namespace Qt::StringLiterals;
 
 TracksModel::TracksModel(QObject *parent)
@@ -36,7 +41,7 @@ QVariant TracksModel::data(const QModelIndex &index, int role) const
     case IdRole:
         return item.trackid;
     case TextRole:
-        return item.display();
+        return displayName(index.row());
     case LanguageRole:
         return item.lang;
     case TitleRole:
@@ -50,6 +55,8 @@ QVariant TracksModel::data(const QModelIndex &index, int role) const
         return {};
     case StreamIndexRole:
         return item.streamIndex;
+    case LanguageNameRole:
+        return item.trackid == 0 ? QString{} : languageName(item.lang);
     }
 
     return {};
@@ -66,10 +73,56 @@ QHash<int, QByteArray> TracksModel::roleNames() const
         {CodecRole,         QByteArrayLiteral("codec")},
         {ExternalPathRole,  QByteArrayLiteral("externalPath")},
         {StreamIndexRole,   QByteArrayLiteral("streamIndex")},
+        {LanguageNameRole,  QByteArrayLiteral("languageName")},
     };
     // clang-format on
 
     return roles;
+}
+
+QString TracksModel::languageName(const QString &code)
+{
+    // "en-US", "pt_BR": the language is the first part
+    static const QRegularExpression separator(u"[-_]"_s);
+    const auto language = code.trimmed().toLower().section(separator, 0, 0);
+    // und: undetermined, zxx: no language, mis/mul: uncoded/several
+    if (language.isEmpty() || language == u"und"_s || language == u"zxx"_s || language == u"mis"_s || language == u"mul"_s) {
+        return i18nc("@item:inmenu a track whose language is not known", "Unknown");
+    }
+    // ISO 639-1 (en), 639-2 (eng, also the old "bibliographic" codes like chi, ger, fre) and 639-3
+    const auto known = QLocale::codeToLanguage(language, QLocale::AnyLanguageCode);
+    if (known != QLocale::AnyLanguage && known != QLocale::C) {
+        return QLocale::languageToString(known);
+    }
+    // a few files spell the language out
+    for (int value = QLocale::C + 1; value <= QLocale::LastLanguage; ++value) {
+        const auto name = QLocale::languageToString(static_cast<QLocale::Language>(value));
+        if (name.compare(language, Qt::CaseInsensitive) == 0) {
+            return name;
+        }
+    }
+    return i18nc("@item:inmenu a track whose language is not known", "Unknown");
+}
+
+QString TracksModel::displayName(int row) const
+{
+    if (row < 0 || row >= m_data.count()) {
+        return {};
+    }
+    const auto &track = m_data.at(row);
+    if (track.trackid == 0) {
+        // the entry that turns the subtitles off
+        return track.title;
+    }
+    const auto name = languageName(track.lang);
+    // the second, third, ... track with the same name gets a number
+    int sameBefore = 0;
+    for (int i = 0; i < row; ++i) {
+        if (m_data.at(i).trackid != 0 && languageName(m_data.at(i).lang) == name) {
+            ++sameBefore;
+        }
+    }
+    return sameBefore == 0 ? name : u"%1 %2"_s.arg(name).arg(sameBefore + 1);
 }
 
 void TracksModel::clear()

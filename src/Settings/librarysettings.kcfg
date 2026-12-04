@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ SPDX-FileCopyrightText: 2026 Haruna contributors
+
+ SPDX-License-Identifier: GPL-3.0-or-later
+ -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+  <kcfgfile name="haruna/haruna.conf" />
+  <group name="Library">
+    <!-- Folders whose direct subfolders are shows/movies. Only ever read, never written to. -->
+    <entry name="Folders" type="StringList"></entry>
+    <!-- optional, for more poster choices in "Change poster…" -->
+    <entry name="TmdbApiKey" type="String"></entry>
+    <!-- backdrop of the library screens: plain, theater, starfield, filmstrip or livingroom -->
+    <entry name="Backdrop" type="String">
+      <default>theater</default>
+    </entry>
+    <entry name="ShowOnStartup" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- Prefer English audio; subtitles off unless the audio is not English -->
+    <entry name="EnglishAudioDefaults" type="Bool">
+      <default>true</default>
+    </entry>
+  </group>
+</kcfg>

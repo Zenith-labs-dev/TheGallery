@@ -157,6 +157,22 @@ kconfig_target_kcfg_file(settings
 )
 
 # -----------------------------------
+# LibrarySettings
+# -----------------------------------
+kconfig_target_kcfg_file(settings
+    FILE librarysettings.kcfg
+    CLASS_NAME LibrarySettings
+
+    MUTATORS
+    SINGLETON
+    GENERATE_MOC
+    DEFAULT_VALUE_GETTERS
+    GENERATE_PROPERTIES
+    PARENT_IN_CONSTRUCTOR
+    QML_REGISTRATION
+)
+
+# -----------------------------------
 # VideoSettings
 # -----------------------------------
 kconfig_target_kcfg_file(settings

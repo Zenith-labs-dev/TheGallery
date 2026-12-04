@@ -111,6 +111,29 @@ SettingsBasePage {
         }
 
         Label {
+            text: "Library backdrop"
+            Layout.alignment: Qt.AlignRight
+        }
+
+        // what is behind the library's posters and folders; applies right away
+        ComboBox {
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                {text: "Plain", value: "plain"},
+                {text: "Movie theater", value: "theater"},
+                {text: "Starfield", value: "starfield"},
+                {text: "Film strip", value: "filmstrip"},
+                {text: "Living room", value: "livingroom"},
+            ]
+            Component.onCompleted: currentIndex = Math.max(0, indexOfValue(LibrarySettings.backdrop))
+            onActivated: function(index) {
+                LibrarySettings.backdrop = model[index].value
+                LibrarySettings.save()
+            }
+        }
+
+        Label {
             text: KI18n.i18nc("@label:spinbox", "Footer style")
             Layout.alignment: Qt.AlignRight
         }

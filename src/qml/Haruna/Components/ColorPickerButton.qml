@@ -39,7 +39,6 @@ Rectangle {
         onClicked: {
             colorPicker.open()
         }
-        cursorShape: containsMouse ? Qt.PointingHandCursor : Qt.ArrowCursor
     }
 
     ToolTip {
