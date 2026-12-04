@@ -32,7 +32,7 @@ Button {
     property var credits: null
 
     readonly property real position: root.m_mpv.position
-    readonly property bool inIntro: intro !== null && position >= intro.start && position < intro.end - 1
+    readonly property bool inIntro: !movie && intro !== null && position >= intro.start && position < intro.end - 1
     readonly property bool inCredits: credits !== null && position >= credits.start && position < credits.end - 1
 
     // jump to this position (the end of the intro)
@@ -42,6 +42,10 @@ Button {
 
     // false on the last episode of a show: the button then leads back to the show's page
     property bool hasNextEpisode: true
+    // The playing file is a movie of the library's folder movieCategory ("Movies"): no
+    // "Skip Intro", and at its credits "Back to Movies".
+    property bool movie: false
+    property string movieCategory: ""
 
     // What the chapter names don't give is taken from the comparison of the season's audio
     // (or the intro marked by hand), see IntroStore.
@@ -103,7 +107,9 @@ Button {
     opacity: root.inIntro || root.inCredits ? 1 : 0
     focusPolicy: Qt.NoFocus
     text: root.inCredits
-          ? (root.hasNextEpisode
+          ? (root.movie
+             ? KI18n.i18nc("@action:button shown when the end credits of a movie start: go back to the movies; %1 is the name of the folder of movies", "Back to %1", root.movieCategory)
+             : root.hasNextEpisode
              ? KI18n.i18nc("@action:button shown when the end credits start: play the next episode", "Next Episode")
              : KI18n.i18nc("@action:button shown when the end credits of a show's last episode start: go back to the show's page", "Back to show"))
           : KI18n.i18nc("@action:button jump to the end of the intro", "Skip Intro")

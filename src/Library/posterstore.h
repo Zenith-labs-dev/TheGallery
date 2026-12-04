@@ -56,7 +56,14 @@ public:
     // { status, source, matchedName, year, userChoice } of the title at path
     Q_INVOKABLE QVariantMap matchInfo(const QString &path) const;
     // folder name without years, quality tags, brackets, dots and underscores
-    Q_INVOKABLE static QString cleanName(const QString &folderName);
+    Q_INVOKABLE static QString cleanName(const QString &folderName, bool keepYears = false);
+    // A library folder named "Movies" (or "Films") holds movies instead of shows.
+    Q_INVOKABLE static bool isMovieCategory(const QString &category);
+    // The title of a movie from its file name: "2. Airplane II - The Sequel (1982)" -> "Airplane II - The Sequel",
+    // "Mollys.Game.2017.HDRip.XviD" -> "Mollys Game", "Blade Runner 2049 (2017)" -> "Blade Runner 2049"
+    static QString movieName(const QString &fileName);
+    // its year ("1982", "2017"), empty if the name has none
+    static QString movieYear(const QString &fileName);
 
     // titles: list of { path, name, category }; looks up posters for the ones that have none yet
     Q_INVOKABLE void ensurePosters(const QVariantList &titles);
@@ -110,6 +117,14 @@ private:
     void tvmazePosters(int showId, const QString &name, const QString &year, const SearchCallback &callback);
     // TMDB (needs the key): the shows matching query, and every poster of one of them
     void tmdbShows(const QString &query, const SearchCallback &callback);
+    // movies: candidates { source, name, year, thumb, image }
+    void tmdbMovies(const QString &query, const QString &year, const SearchCallback &callback);
+    void itunesMovies(const QString &query, const SearchCallback &callback);
+    void wikipediaMovies(const QString &query, const QString &year, const SearchCallback &callback);
+    // The candidate that is the movie query (of year, may be empty), -1 if none is.
+    // sure is set to false when it is only a likely match.
+    static int movieMatch(const QVariantList &candidates, const QString &query, const QString &year, bool *sure);
+    void startMovieJob(const Job &job);
     void tmdbPosters(int showId, const QString &name, const QString &year, const SearchCallback &callback);
     QNetworkRequest tmdbRequest(QUrl url) const;
     // copies a local image file into the posters folder and makes it the poster of path

@@ -19,7 +19,8 @@ Item {
     id: root
 
     required property string name
-    required property int showCount
+    // "12 shows", "231 movies"
+    required property string countText
     // urls of posters of the category's shows, always in the same order
     required property var posterUrls
 
@@ -152,7 +153,7 @@ Item {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Math.round(root.height * 0.09)
-            text: root.showCount === 1 ? "1 show" : "%1 shows".arg(root.showCount)
+            text: root.countText
             color: "#c8c8c8"
             font.pixelSize: Math.max(10, Math.round(root.height * 0.065))
             horizontalAlignment: Text.AlignHCenter

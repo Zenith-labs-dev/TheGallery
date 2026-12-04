@@ -51,6 +51,8 @@ public:
     // Analyse the season with these episodes (in order) if that wasn't done yet for all of them.
     // priority: it is being watched, do it now.
     Q_INVOKABLE void queueSeason(const QStringList &episodes, const QString &seasonName, bool priority);
+    // A movie is analysed on its own, for where its credits start (from the picture and its chapters).
+    Q_INVOKABLE void queueMovie(const QString &path);
     // The intro of one episode was marked by hand: use it for the whole season, at the same
     // times at first, then adjusted per episode by sound.
     Q_INVOKABLE void setManualIntro(const QStringList &episodes, const QString &seasonName, const QString &markedEpisode, double start, double end);
@@ -68,6 +70,7 @@ private:
         QString key;
         QStringList episodes;
         bool priority{false};
+        bool movie{false};
     };
 
     IntroStore();

@@ -15,6 +15,11 @@ Item {
     // "plain", "theater", "starfield", "filmstrip" or "livingroom"
     property string style: "plain"
 
+    // How wide the curtain at each side is ("theater"), 0 for the backdrops without curtains:
+    // the open backdrop is between sideWidth and width - sideWidth.
+    readonly property real curtainWidth: Math.min(width * 0.13, 230)
+    readonly property real sideWidth: style === "theater" ? curtainWidth : 0
+
     onStyleChanged: canvas.requestPaint()
 
     Canvas {
@@ -65,7 +70,7 @@ Item {
             glow(ctx, w / 2, h * 0.4, Math.max(w, h) * 0.55,
                  [[0, "rgba(255,214,160,0.13)"], [0.5, "rgba(255,190,130,0.05)"], [1, "rgba(0,0,0,0)"]])
 
-            const curtain = Math.min(w * 0.13, 230)
+            const curtain = root.curtainWidth
             const folds = 5
             const fold = curtain / folds
             for (const left of [true, false]) {

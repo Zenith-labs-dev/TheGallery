@@ -47,6 +47,10 @@ public:
     QStringList missingFolders() const;
     int titleCount() const;
 
+    // Where the tab of the folder icon at iconUrl is, for the label drawn on it:
+    // { x, y, width, height, stripWidth } as fractions of the picture, empty if it has none.
+    static QVariantMap folderTab(const QString &iconUrl);
+
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void addFolder(const QUrl &folder);
     Q_INVOKABLE void removeFolder(const QString &folder);
@@ -66,8 +70,11 @@ private:
     void loadCache();
     void saveCache() const;
     void setResult(const ScanResult &result);
+    // m_categories without what was removed from the library (see HiddenStore)
+    void updateVisible();
 
     QVariantList m_categories;
+    QVariantList m_visibleCategories;
     QStringList m_missingFolders;
     bool m_scanning{false};
     bool m_rescanQueued{false};

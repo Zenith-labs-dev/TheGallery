@@ -18,6 +18,18 @@ Item {
     required property string poster
 
     property int posterWidth: Kirigami.Units.gridUnit * 9
+    // A movie's file: how far it was watched is then shown as a thin line along the bottom of
+    // the poster (nothing if it was never started, full once watched). Empty for shows.
+    property string progressPath: ""
+    property real progress: progressPath !== "" ? WatchHistory.progress(progressPath) : 0
+
+    Connections {
+        target: WatchHistory
+        enabled: root.progressPath !== ""
+        function onChanged() {
+            root.progress = WatchHistory.progress(root.progressPath)
+        }
+    }
 
     // double-click, like opening a folder in a file manager; a single click does nothing
     signal activated()
@@ -51,6 +63,7 @@ Item {
             anchors.fill: parent
             anchors.margins: Kirigami.Units.largeSpacing
             visible: posterFrame.status !== Image.Ready
+            z: 1
             text: root.name
             textFormat: Text.PlainText
             color: "#c8c8c8"
@@ -60,6 +73,30 @@ Item {
             verticalAlignment: Text.AlignVCenter
             wrapMode: Text.Wrap
             elide: Text.ElideRight
+        }
+
+        // as on the episode thumbnails, scaled to the poster
+        Rectangle {
+            readonly property real sizeFactor: root.posterWidth / 256
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Math.max(4, Math.round(7 * sizeFactor))
+            anchors.rightMargin: Math.max(4, Math.round(7 * sizeFactor))
+            anchors.bottomMargin: Math.max(4, Math.round(6 * sizeFactor))
+            height: Math.max(3, Math.round(4 * sizeFactor))
+            radius: height / 2
+            z: 2
+            visible: root.progress > 0
+            color: Qt.rgba(0, 0, 0, 0.6)
+
+            Rectangle {
+                width: Math.max(parent.height, Math.round(parent.width * root.progress))
+                height: parent.height
+                radius: parent.radius
+                color: "#5ad2d2"
+            }
         }
     }
 

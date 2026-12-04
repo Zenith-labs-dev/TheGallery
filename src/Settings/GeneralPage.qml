@@ -12,6 +12,7 @@ import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 
 import org.kde.haruna
+import org.kde.haruna.library
 import org.kde.haruna.settings
 import org.kde.haruna.utilities
 
@@ -130,6 +131,197 @@ SettingsBasePage {
             onActivated: function(index) {
                 LibrarySettings.backdrop = model[index].value
                 LibrarySettings.save()
+            }
+        }
+
+        Item { Layout.preferredWidth: 1 }
+
+        // the season on the tab of each season folder of a show, and how it is written;
+        // both apply right away
+        RowLayout {
+            CheckBox {
+                id: tabLabelsCheckBox
+
+                text: "Season number on the folder tabs"
+                checked: LibrarySettings.seasonTabLabels
+                onClicked: {
+                    LibrarySettings.seasonTabLabels = checked
+                    LibrarySettings.save()
+                }
+            }
+
+            ComboBox {
+                textRole: "text"
+                valueRole: "value"
+                enabled: LibrarySettings.seasonTabLabels
+                // short, so that it fits next to the switch
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                model: [
+                    {text: "No. 1", value: "number"},
+                    {text: "S 1", value: "short"},
+                    {text: "SE 1", value: "se"},
+                ]
+                id: tabLabelStyleBox
+
+                Component.onCompleted: currentIndex = Math.max(0, indexOfValue(LibrarySettings.seasonTabLabelStyle))
+                onActivated: function(index) {
+                    LibrarySettings.seasonTabLabelStyle = model[index].value
+                    LibrarySettings.save()
+                }
+            }
+
+            // the same are on the library's bar: what is changed there shows here too
+            Connections {
+                target: LibrarySettings
+                function onSeasonTabLabelTwoDigitsChanged() {
+                    tabLabelDigitsCheckBox.checked = LibrarySettings.seasonTabLabelTwoDigits
+                }
+                function onSeasonTabLabelsChanged() {
+                    tabLabelsCheckBox.checked = LibrarySettings.seasonTabLabels
+                }
+                function onSeasonTabLabelStyleChanged() {
+                    tabLabelStyleBox.currentIndex = Math.max(0, tabLabelStyleBox.indexOfValue(LibrarySettings.seasonTabLabelStyle))
+                }
+            }
+        }
+
+        Item { Layout.preferredWidth: 1 }
+
+        // a leading zero below 10
+        CheckBox {
+            id: tabLabelDigitsCheckBox
+
+            text: "Two digits on the folder tabs (No. 01, S 01)"
+            checked: LibrarySettings.seasonTabLabelTwoDigits
+            enabled: LibrarySettings.seasonTabLabels
+            onClicked: {
+                LibrarySettings.seasonTabLabelTwoDigits = checked
+                LibrarySettings.save()
+            }
+        }
+
+        // only these shows have labels on the tabs of their season folders
+        Label {
+            text: "Tab labels on"
+            Layout.alignment: Qt.AlignRight
+        }
+
+        TextField {
+            text: LibrarySettings.seasonTabLabelShows.join(", ")
+            placeholderText: "Show names, separated by commas"
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+            onEditingFinished: {
+                LibrarySettings.seasonTabLabelShows = text.split(",").map(name => name.trim()).filter(name => name !== "")
+                LibrarySettings.save()
+            }
+        }
+
+        // icon presets: the name put into the packs made with "Save as preset"
+        Label {
+            text: "Preset creator name"
+            Layout.alignment: Qt.AlignRight
+        }
+
+        TextField {
+            text: LibrarySettings.presetCreator
+            placeholderText: "Asked when you first save a preset"
+            maximumLength: 60
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+            onEditingFinished: {
+                LibrarySettings.presetCreator = text.trim()
+                LibrarySettings.save()
+            }
+        }
+
+        // put into the packs made here: shown as a "Tip the creator" button wherever the preset is
+        Label {
+            text: "Tip link"
+            Layout.alignment: Qt.AlignRight
+        }
+
+        TextField {
+            id: tipLinkField
+
+            text: LibrarySettings.presetTipLink
+            placeholderText: "https://ko-fi.com/yourname (optional)"
+            maximumLength: 500
+            // red while it is not an https:// address: such a link is not put into a preset
+            color: text.trim() === "" || PresetStore.safeTip(text) !== "" ? Kirigami.Theme.textColor : "#e06c5a"
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+            onEditingFinished: {
+                LibrarySettings.presetTipLink = text.trim()
+                LibrarySettings.save()
+            }
+
+            ToolTip.text: "Has to start with https://"
+            ToolTip.visible: hovered && text.trim() !== "" && PresetStore.safeTip(text) === ""
+        }
+
+        // where "Browse presets" reads its list of packs from
+        Label {
+            text: "Community presets"
+            Layout.alignment: Qt.AlignRight
+        }
+
+        TextField {
+            text: LibrarySettings.presetSource
+            placeholderText: "https://github.com/name/repository"
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+            onEditingFinished: {
+                LibrarySettings.presetSource = text.trim()
+                LibrarySettings.save()
+            }
+        }
+
+        Label {
+            text: "Removed items"
+            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+        }
+
+        // what was taken out of the library with "Remove from library" (the files are still
+        // on the drive); "Restore" brings it back
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Label {
+                visible: HiddenStore.items.length === 0
+                text: "Nothing was removed from the library."
+                opacity: 0.6
+            }
+
+            Repeater {
+                model: HiddenStore.items
+
+                RowLayout {
+                    id: removedItem
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+
+                    Button {
+                        text: "Restore"
+                        onClicked: HiddenStore.restore(removedItem.modelData.path)
+                    }
+
+                    Label {
+                        text: removedItem.modelData.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        Layout.maximumWidth: Kirigami.Units.gridUnit * 20
+                    }
+
+                    Label {
+                        text: removedItem.modelData.where !== ""
+                              ? "%1 in %2".arg(removedItem.modelData.kind).arg(removedItem.modelData.where)
+                              : removedItem.modelData.kind
+                        textFormat: Text.PlainText
+                        opacity: 0.6
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                }
             }
         }
 

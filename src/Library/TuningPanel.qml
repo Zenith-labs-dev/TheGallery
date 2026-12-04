@@ -200,34 +200,18 @@ Window {
                             visible: section.modelData.key === "grid"
                             Layout.fillWidth: true
 
-                            // per category: the same choice as the box next to the category's title
+                            // per category: the same choice as the slider next to the category's title
                             Label {
                                 text: Tuning.category !== "" ? "Shows per row (%1)".arg(Tuning.category)
                                                              : "Shows per row (open a category first)"
                                 color: "#e6e6e6"
                             }
 
-                            ComboBox {
-                                id: perRow
-
+                            // the same slider as there; it moves together with that one
+                            RulerSlider {
                                 enabled: Tuning.category !== ""
-                                model: ["4", "5", "6", "7", "8", "9", "10", "11", "12"]
-                                currentIndex: Tuning.showsPerRow - 4
-                                onActivated: index => Tuning.setShowsPerRow(index + 4)
-                                // the wheel is handled below
-                                wheelEnabled: false
-
-                                // the wheel steps like on the box next to the title, and doesn't
-                                // scroll the panel; clicks go through to the dropdown
-                                MouseArea {
-                                    anchors.fill: parent
-                                    acceptedButtons: Qt.NoButton
-                                    enabled: perRow.enabled
-                                    onWheel: wheel => {
-                                        Tuning.wheelShowsPerRow(wheel.angleDelta.y)
-                                        wheel.accepted = true
-                                    }
-                                }
+                                value: Tuning.showsPerRow
+                                onChosen: count => Tuning.setShowsPerRow(count)
                             }
                         }
 

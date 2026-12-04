@@ -5,6 +5,8 @@
  */
 
 #include "library.h"
+#include "hiddenstore.h"
+#include "posterstore.h"
 
 #include <algorithm>
 
@@ -15,6 +17,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
+#include <QQueue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -22,8 +26,10 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QThreadPool>
+#include <QUrl>
 
 #include "librarysettings.h"
 
@@ -61,6 +67,79 @@ QFileInfoList listDir(const QString &path, QDir::Filters filters)
     return entries;
 }
 
+// as the file manager shows a folder: its folders first, then its files
+QFileInfoList foldersFirst(const QString &path)
+{
+    return listDir(path, QDir::Dirs) + listDir(path, QDir::Files);
+}
+
+// title (a show, movie, collection or genre) without what was removed from the library;
+// an empty map when nothing of it is left
+QVariantMap visibleTitle(QVariantMap title, const QSet<QString> &hidden)
+{
+    const auto path = title.value(u"path"_s).toString();
+    if (hidden.contains(path)) {
+        return {};
+    }
+    if (title.value(u"genre"_s).toBool()) {
+        QVariantList titles;
+        int movieCount = 0;
+        const auto all = title.value(u"titles"_s).toList();
+        for (const auto &entry : all) {
+            const auto visible = visibleTitle(entry.toMap(), hidden);
+            if (visible.isEmpty()) {
+                continue;
+            }
+            movieCount += visible.value(u"collection"_s).toBool() ? visible.value(u"movies"_s).toList().size() : 1;
+            titles.append(visible);
+        }
+        // (a folder that has nothing left in it stays, as an empty folder)
+        title[u"titles"_s] = titles;
+        title[u"movieCount"_s] = movieCount;
+        title[u"episodeCount"_s] = movieCount;
+        title[u"firstVideo"_s] = titles.isEmpty() ? QVariant(QString{}) : titles.first().toMap().value(u"firstVideo"_s);
+        return title;
+    }
+    if (title.value(u"collection"_s).toBool()) {
+        QVariantList movies;
+        const auto all = title.value(u"movies"_s).toList();
+        for (const auto &movie : all) {
+            if (!hidden.contains(movie.toMap().value(u"path"_s).toString())) {
+                movies.append(movie);
+            }
+        }
+        title[u"movies"_s] = movies;
+    }
+
+    QVariantList seasons;
+    int episodeCount = 0;
+    QString firstVideo;
+    const auto allSeasons = title.value(u"seasons"_s).toList();
+    for (const auto &entry : allSeasons) {
+        auto season = entry.toMap();
+        if (hidden.contains(HiddenStore::seasonKey(path, season.value(u"path"_s).toString(), season.value(u"name"_s).toString()))) {
+            continue;
+        }
+        QVariantList episodes;
+        const auto allEpisodes = season.value(u"episodes"_s).toList();
+        for (const auto &episode : allEpisodes) {
+            if (!hidden.contains(episode.toMap().value(u"path"_s).toString())) {
+                episodes.append(episode);
+            }
+        }
+        if (firstVideo.isEmpty() && !episodes.isEmpty()) {
+            firstVideo = episodes.first().toMap().value(u"path"_s).toString();
+        }
+        episodeCount += episodes.size();
+        season[u"episodes"_s] = episodes;
+        seasons.append(season);
+    }
+    title[u"seasons"_s] = seasons;
+    title[u"episodeCount"_s] = episodeCount;
+    title[u"firstVideo"_s] = firstVideo;
+    return title;
+}
+
 QVariantList episodesIn(const QString &path)
 {
     QVariantList episodes;
@@ -95,6 +174,107 @@ QString posterIn(const QString &path)
     return poster;
 }
 
+// An icon picture saved without transparency has a white square around the icon (a ".webp"
+// preview of a folder icon, say). Returns the picture with that white made transparent, a
+// soft shadow in the white becoming a real, see-through shadow; a null image when the
+// picture is transparent already or has no white around it.
+QImage withoutWhiteSurround(const QString &filePath)
+{
+    QImage image(filePath);
+    if (image.isNull() || image.width() < 8 || image.height() < 8) {
+        return {};
+    }
+    const bool hadAlpha = image.hasAlphaChannel();
+    image = image.convertToFormat(QImage::Format_ARGB32);
+    const int w = image.width();
+    const int h = image.height();
+    const auto white = [](QRgb pixel) {
+        return qAlpha(pixel) == 255 && qRed(pixel) >= 245 && qGreen(pixel) >= 245 && qBlue(pixel) >= 245;
+    };
+    if (hadAlpha) {
+        // really transparent somewhere: nothing to do
+        for (int y = 0; y < h; ++y) {
+            const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+            for (int x = 0; x < w; ++x) {
+                if (qAlpha(line[x]) < 255) {
+                    return {};
+                }
+            }
+        }
+    }
+    if (!white(image.pixel(0, 0)) || !white(image.pixel(w - 1, 0)) || !white(image.pixel(0, h - 1)) || !white(image.pixel(w - 1, h - 1))) {
+        return {};
+    }
+
+    // the surround: white and light grey (the shadow drawn on the white), reached from the border
+    const auto surround = [](QRgb pixel) {
+        const int low = std::min({qRed(pixel), qGreen(pixel), qBlue(pixel)});
+        const int high = std::max({qRed(pixel), qGreen(pixel), qBlue(pixel)});
+        return low >= 150 && high - low <= 18;
+    };
+    QList<uchar> removed(w * h, 0);
+    QQueue<QPoint> queue;
+    const auto visit = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= w || y >= h || removed[y * w + x] || !surround(image.pixel(x, y))) {
+            return;
+        }
+        removed[y * w + x] = 1;
+        queue.enqueue({x, y});
+    };
+    for (int x = 0; x < w; ++x) {
+        visit(x, 0);
+        visit(x, h - 1);
+    }
+    for (int y = 0; y < h; ++y) {
+        visit(0, y);
+        visit(w - 1, y);
+    }
+    while (!queue.isEmpty()) {
+        const auto point = queue.dequeue();
+        visit(point.x() + 1, point.y());
+        visit(point.x() - 1, point.y());
+        visit(point.x(), point.y() + 1);
+        visit(point.x(), point.y() - 1);
+    }
+
+    QImage result = image;
+    for (int y = 0; y < h; ++y) {
+        auto *line = reinterpret_cast<QRgb *>(result.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const QRgb pixel = image.pixel(x, y);
+            if (removed[y * w + x]) {
+                // white is nothing, grey is that much black shadow
+                line[x] = qRgba(0, 0, 0, 255 - qGray(pixel));
+                continue;
+            }
+            // the icon's edge, drawn blended into the white: taken out of the white again
+            bool atEdge = false;
+            for (int dy = -1; dy <= 1 && !atEdge; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int nx = x + dx;
+                    const int ny = y + dy;
+                    if (nx >= 0 && ny >= 0 && nx < w && ny < h && removed[ny * w + nx]) {
+                        atEdge = true;
+                        break;
+                    }
+                }
+            }
+            if (!atEdge) {
+                continue;
+            }
+            const int alpha = 255 - std::min({qRed(pixel), qGreen(pixel), qBlue(pixel)});
+            if (alpha <= 0 || alpha >= 255) {
+                continue;
+            }
+            const auto unmixed = [alpha](int value) {
+                return std::clamp((value - (255 - alpha)) * 255 / alpha, 0, 255);
+            };
+            line[x] = qRgba(unmixed(qRed(pixel)), unmixed(qGreen(pixel)), unmixed(qBlue(pixel)), alpha);
+        }
+    }
+    return result;
+}
+
 // The custom icon the user gave a library folder in the file manager.
 // The launch script copies those into the app's data folder (see haruna.sh), named after the md5 of the folder's path.
 QString categoryIcon(const QString &folderPath)
@@ -105,11 +285,161 @@ QString categoryIcon(const QString &folderPath)
     if (files.isEmpty()) {
         return {};
     }
-    const auto &file = files.first();
+    auto file = files.first();
+    // A picture with a white square around the icon is shown from a transparent copy of it,
+    // made once and kept next to the icon copies (in the app's data folder).
+    const QDir transparentDir(dir.absoluteFilePath(u"transparent"_s));
+    const auto transparentName = u"%1-%2-%3.png"_s.arg(key).arg(file.lastModified().toSecsSinceEpoch()).arg(file.size());
+    // "<key>-<time>-<size>.none": looked at before, it needs no transparent copy
+    const auto checkedName = transparentName.chopped(4) + u".none"_s;
+    if (!transparentDir.exists(transparentName) && !transparentDir.exists(checkedName)) {
+        // copies of an earlier icon of this folder
+        const auto old = transparentDir.entryList({key + u"-*"_s}, QDir::Files);
+        for (const auto &name : old) {
+            QFile::remove(transparentDir.absoluteFilePath(name));
+        }
+        QDir().mkpath(transparentDir.absolutePath());
+        const auto image = withoutWhiteSurround(file.absoluteFilePath());
+        if (image.isNull()) {
+            QFile marker(transparentDir.absoluteFilePath(checkedName));
+            marker.open(QIODevice::WriteOnly);
+        } else {
+            image.save(transparentDir.absoluteFilePath(transparentName), "PNG");
+        }
+    }
+    if (transparentDir.exists(transparentName)) {
+        file = QFileInfo(transparentDir.absoluteFilePath(transparentName));
+    }
     // the modification time makes a changed icon a different url
     auto url = QUrl::fromLocalFile(file.absoluteFilePath());
     url.setQuery(u"t="_s + QString::number(file.lastModified().toSecsSinceEpoch()));
     return url.toString();
+}
+
+// Where the tab of a folder icon is, for the label that is drawn on it ("No. 3"): worked out
+// from the picture's transparent areas, so it fits an icon of any size. All as fractions of the
+// picture: the tab ("x", "y", "width") together with the plain strip of the same colour under
+// it ("height" is tab + strip, "stripWidth" how wide the strip is from "x" on), and whether
+// light text reads best on that colour. The picture is only read.
+QVariantMap tabOfFolderIcon(const QString &iconUrl)
+{
+    QImage image(QUrl(iconUrl).toLocalFile());
+    if (image.isNull() || image.width() < 16 || image.height() < 16) {
+        return {};
+    }
+    if (image.width() > 512) {
+        image = image.scaledToWidth(512, Qt::SmoothTransformation);
+    }
+    image = image.convertToFormat(QImage::Format_ARGB32);
+    const int w = image.width();
+    const int h = image.height();
+
+    // the opaque part of each row
+    QList<int> first(h, -1);
+    QList<int> last(h, -1);
+    int widest = 0;
+    for (int y = 0; y < h; ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        for (int x = 0; x < w; ++x) {
+            if (qAlpha(line[x]) >= 128) {
+                if (first[y] < 0) {
+                    first[y] = x;
+                }
+                last[y] = x;
+            }
+        }
+        if (first[y] >= 0) {
+            widest = std::max(widest, last[y] - first[y] + 1);
+        }
+    }
+    if (widest < 8) {
+        return {};
+    }
+    const auto span = [&](int y) {
+        return first[y] < 0 ? 0 : last[y] - first[y] + 1;
+    };
+    int top = 0;
+    while (top < h && span(top) < widest / 20) {
+        ++top;
+    }
+    if (top >= h) {
+        return {};
+    }
+    // the tab: the rows at the top that are clearly narrower than the folder
+    int tabBottom = top;
+    while (tabBottom < h && span(tabBottom) < widest * 3 / 4) {
+        ++tabBottom;
+    }
+    int left = 0;
+    int right = 0;
+    if (tabBottom - top >= 2 && tabBottom - top <= h * 3 / 10 && tabBottom < h) {
+        left = first[tabBottom - 1];
+        right = last[tabBottom - 1];
+    } else {
+        // no tab sticking out: the top left corner of the picture is used as one
+        tabBottom = top;
+        left = first[top];
+        right = left + span(top) * 45 / 100;
+    }
+    if (right - left < 4) {
+        return {};
+    }
+
+    const int inset = std::max(1, (right - left) / 8);
+    const auto rowColour = [&](int y, int from, int to, bool *plain) {
+        long long r = 0, g = 0, b = 0;
+        const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        const int count = to - from + 1;
+        for (int x = from; x <= to; ++x) {
+            r += qRed(line[x]);
+            g += qGreen(line[x]);
+            b += qBlue(line[x]);
+        }
+        const QRgb mean = qRgb(int(r / count), int(g / count), int(b / count));
+        if (plain) {
+            int off = 0;
+            for (int x = from; x <= to; ++x) {
+                if (std::abs(qRed(line[x]) - qRed(mean)) + std::abs(qGreen(line[x]) - qGreen(mean)) + std::abs(qBlue(line[x]) - qBlue(mean)) > 36) {
+                    ++off;
+                }
+            }
+            *plain = off * 20 <= count;
+        }
+        return mean;
+    };
+    const auto distance = [](QRgb a, QRgb b) {
+        return std::abs(qRed(a) - qRed(b)) + std::abs(qGreen(a) - qGreen(b)) + std::abs(qBlue(a) - qBlue(b));
+    };
+    // the colour of the lip: the middle of the tab (or the first rows, without a tab)
+    const int lipRow = tabBottom > top ? (top + tabBottom) / 2 : std::min(h - 1, top + 2);
+    const QRgb lip = rowColour(lipRow, std::max(first[lipRow], left + inset), std::min(last[lipRow], right - inset), nullptr);
+
+    // the strip: the rows under the tab that are plainly of that colour, up to where the artwork begins
+    int stripBottom = tabBottom;
+    const int stripEnd = std::min(h, top + h * 3 / 10);
+    while (stripBottom < stripEnd && first[stripBottom] >= 0) {
+        bool plain = false;
+        const int from = std::max(first[stripBottom], left + inset);
+        const int to = std::min(last[stripBottom], right - inset);
+        if (to - from < 2 || distance(rowColour(stripBottom, from, to, &plain), lip) > 70 || !plain) {
+            break;
+        }
+        ++stripBottom;
+    }
+    if (stripBottom - top < 2) {
+        return {};
+    }
+    const int stripRow = std::max(tabBottom, stripBottom - 1);
+    const int stripRight = stripBottom > tabBottom ? last[std::min(h - 1, stripRow)] : right;
+
+    return QVariantMap{
+        {u"x"_s, double(left) / w},
+        {u"y"_s, double(top) / h},
+        {u"width"_s, double(right - left + 1) / w},
+        {u"height"_s, double(stripBottom - top) / h},
+        {u"stripWidth"_s, double(std::max(right, stripRight) - left + 1) / w},
+        {u"lightText"_s, qGray(lip) < 150},
+    };
 }
 
 // A season as found on disk, before it is turned into a map for QML
@@ -210,7 +540,11 @@ QList<SeasonEntry> seasonsOfSubFolder(const QFileInfo &subFolder)
         const int nestedNumber = seasonNumberOfFolder(folder.fileName());
         nested.append(SeasonEntry{seasonDisplayName(folder.fileName(), nestedNumber), folder.absoluteFilePath(), nestedNumber, nestedEpisodes});
     }
-    if (nested.isEmpty() || number < 0) {
+    if (nested.isEmpty()) {
+        // an empty folder (nothing in it yet) is shown as a folder all the same
+        return {SeasonEntry{seasonDisplayName(subFolder.fileName(), number), subFolder.absoluteFilePath(), number, {}}};
+    }
+    if (number < 0) {
         return nested;
     }
     // "Season 2/<release folder>/episodes": all of it is that season
@@ -221,7 +555,6 @@ QList<SeasonEntry> seasonsOfSubFolder(const QFileInfo &subFolder)
     return {season};
 }
 
-// returns an empty map when the folder has no videos
 QVariantMap scanTitle(const QFileInfo &folder)
 {
     QList<SeasonEntry> entries;
@@ -248,47 +581,192 @@ QVariantMap scanTitle(const QFileInfo &folder)
     int episodeCount = 0;
     QString firstVideo;
     for (const auto &entry : std::as_const(entries)) {
-        if (firstVideo.isEmpty()) {
+        if (firstVideo.isEmpty() && !entry.episodes.isEmpty()) {
             firstVideo = entry.episodes.first().toMap().value(u"path"_s).toString();
         }
         episodeCount += entry.episodes.size();
         const bool ownFolder = !entry.path.isEmpty() && entry.path != folder.absoluteFilePath();
+        const auto icon = ownFolder ? categoryIcon(entry.path) : QString{};
         seasons.append(QVariantMap{
             {u"name"_s, entry.name},
             {u"path"_s, entry.path},
             // the custom icon the user gave the season's folder in the file manager, if any
-            {u"icon"_s, ownFolder ? categoryIcon(entry.path) : QString{}},
+            {u"icon"_s, icon},
+            // where the tab of that icon is, for the "No. 3" label on it
+            {u"tab"_s, icon.isEmpty() ? QVariantMap{} : tabOfFolderIcon(icon)},
+            // -1: not a numbered season (Specials, Extras, ...)
+            {u"number"_s, ownFolder ? entry.number : -1},
             {u"episodes"_s, entry.episodes},
         });
     }
 
-    if (episodeCount == 0) {
-        return {};
-    }
-
+    // (a folder without videos is a show all the same: every folder of the drive is shown)
     const auto poster = posterIn(folder.absoluteFilePath());
     return QVariantMap{
         {u"name"_s, folder.fileName()},
         {u"path"_s, folder.absoluteFilePath()},
         {u"poster"_s, poster.isEmpty() ? QString{} : QUrl::fromLocalFile(poster).toString()},
         {u"firstVideo"_s, firstVideo},
-        {u"isMovie"_s, episodeCount == 1},
+        // a folder is never played like a movie file, also when it has one video
+        {u"isMovie"_s, false},
         {u"episodeCount"_s, episodeCount},
         {u"seasons"_s, seasons},
     };
 }
+
+// all videos in a folder and the folders in it, in natural order of their paths
+void videosUnder(const QString &path, QFileInfoList &videos)
+{
+    const auto entries = foldersFirst(path);
+    for (const auto &entry : entries) {
+        if (entry.isDir()) {
+            videosUnder(entry.absoluteFilePath(), videos);
+        } else if (isVideo(entry)) {
+            videos.append(entry);
+        }
+    }
+}
+
+// one movie: its poster and its watch data go by the file's path
+QVariantMap movieTitle(const QFileInfo &file)
+{
+    const auto name = PosterStore::movieName(file.completeBaseName());
+    const QVariantMap episode{{u"name"_s, name}, {u"path"_s, file.absoluteFilePath()}};
+    return QVariantMap{
+        {u"name"_s, name},
+        {u"year"_s, PosterStore::movieYear(file.completeBaseName())},
+        {u"path"_s, file.absoluteFilePath()},
+        {u"poster"_s, QString{}},
+        {u"firstVideo"_s, file.absoluteFilePath()},
+        {u"isMovie"_s, true},
+        {u"episodeCount"_s, 1},
+        {u"seasons"_s, QVariantList{QVariantMap{{u"name"_s, QString{}}, {u"episodes"_s, QVariantList{episode}}}}},
+    };
+}
+
+// The titles of a movies folder. Its layout: movies loose in it or sorted into folders by
+// genre ("Action", "Comedy", ...). The genre folders are shown as folders, in the order of
+// the drive, then the loose movies. A folder inside a genre folder with several movies is a
+// collection ("Kill Bill", "The Matrix"), shown as a folder that opens to its movies.
+QVariantList scanMovies(const QString &folderPath)
+{
+    const auto addFolder = [](QVariantList &titles, const QString &path, bool collections) {
+        const auto entries = foldersFirst(path);
+        for (const auto &entry : entries) {
+            if (!entry.isDir()) {
+                if (isVideo(entry)) {
+                    titles.append(movieTitle(entry));
+                }
+                continue;
+            }
+            if (!collections) {
+                continue;
+            }
+            QFileInfoList videos;
+            videosUnder(entry.absoluteFilePath(), videos);
+            // every folder is shown as a folder: with many movies, one, or none yet
+            {
+                QVariantList movies;
+                QVariantList episodes;
+                for (const auto &video : std::as_const(videos)) {
+                    const auto movie = movieTitle(video);
+                    movies.append(movie);
+                    episodes.append(QVariantMap{{u"name"_s, movie.value(u"name"_s)}, {u"path"_s, video.absoluteFilePath()}});
+                }
+                titles.append(QVariantMap{
+                    {u"name"_s, entry.fileName()},
+                    {u"path"_s, entry.absoluteFilePath()},
+                    {u"poster"_s, QString{}},
+                    // the custom icon the user gave the folder in the file manager, if any
+                    {u"icon"_s, categoryIcon(entry.absoluteFilePath())},
+                    {u"firstVideo"_s, videos.isEmpty() ? QString{} : videos.first().absoluteFilePath()},
+                    {u"isMovie"_s, false},
+                    {u"collection"_s, true},
+                    {u"movies"_s, movies},
+                    {u"episodeCount"_s, static_cast<int>(videos.size())},
+                    {u"seasons"_s, QVariantList{QVariantMap{{u"name"_s, QString{}}, {u"path"_s, entry.absoluteFilePath()}, {u"episodes"_s, episodes}}}},
+                });
+            }
+        }
+    };
+
+    QVariantList titles;
+    // the genre folders: their movies and collections
+    const auto genres = listDir(folderPath, QDir::Dirs);
+    for (const auto &genre : genres) {
+        QVariantList inGenre;
+        addFolder(inGenre, genre.absoluteFilePath(), true);
+        int movieCount = 0;
+        for (const auto &title : std::as_const(inGenre)) {
+            const auto map = title.toMap();
+            movieCount += map.value(u"collection"_s).toBool() ? map.value(u"movies"_s).toList().size() : 1;
+        }
+        titles.append(QVariantMap{
+            {u"name"_s, genre.fileName()},
+            {u"path"_s, genre.absoluteFilePath()},
+            {u"poster"_s, QString{}},
+            // the custom icon the user gave the folder in the file manager, if any
+            {u"icon"_s, categoryIcon(genre.absoluteFilePath())},
+            {u"firstVideo"_s, inGenre.isEmpty() ? QVariant(QString{}) : inGenre.first().toMap().value(u"firstVideo"_s)},
+            {u"isMovie"_s, false},
+            {u"genre"_s, true},
+            {u"titles"_s, inGenre},
+            {u"movieCount"_s, movieCount},
+            {u"episodeCount"_s, movieCount},
+            {u"seasons"_s, QVariantList{}},
+        });
+    }
+    // then the movies loose in the movies folder
+    addFolder(titles, folderPath, false);
+    return titles;
+}
+}
+
+QVariantMap Library::folderTab(const QString &iconUrl)
+{
+    return tabOfFolderIcon(iconUrl);
 }
 
 Library::Library(QObject *parent)
     : QObject{parent}
 {
     loadCache();
+    updateVisible();
+    // removed from the library, or brought back
+    connect(HiddenStore::instance(), &HiddenStore::changed, this, [this]() {
+        updateVisible();
+        Q_EMIT categoriesChanged();
+    });
     refresh();
 }
 
 QVariantList Library::categories() const
 {
-    return m_categories;
+    return m_visibleCategories;
+}
+
+void Library::updateVisible()
+{
+    const auto hidden = HiddenStore::instance()->paths();
+    if (hidden.isEmpty()) {
+        m_visibleCategories = m_categories;
+        return;
+    }
+    QVariantList categories;
+    for (const auto &entry : std::as_const(m_categories)) {
+        auto category = entry.toMap();
+        QVariantList titles;
+        const auto all = category.value(u"titles"_s).toList();
+        for (const auto &title : all) {
+            const auto visible = visibleTitle(title.toMap(), hidden);
+            if (!visible.isEmpty()) {
+                titles.append(visible);
+            }
+        }
+        category[u"titles"_s] = titles;
+        categories.append(category);
+    }
+    m_visibleCategories = categories;
 }
 
 bool Library::scanning() const
@@ -309,7 +787,7 @@ QStringList Library::missingFolders() const
 int Library::titleCount() const
 {
     int count = 0;
-    for (const auto &category : m_categories) {
+    for (const auto &category : m_visibleCategories) {
         count += category.toMap().value(u"titles"_s).toList().size();
     }
     return count;
@@ -328,11 +806,13 @@ void Library::refresh()
     QPointer self(this);
     QThreadPool::globalInstance()->start([self, folders]() {
         const auto result = scan(folders);
-        QMetaObject::invokeMethod(qApp, [self, result]() {
+        QMetaObject::invokeMethod(qApp, [self, result, folders]() {
             if (!self) {
                 return;
             }
             self->setResult(result);
+            // what was removed from the library and is gone from the drive by now is forgotten
+            HiddenStore::instance()->dropMissing(folders);
             self->m_scanning = false;
             Q_EMIT self->scanningChanged();
             if (self->m_rescanQueued) {
@@ -379,14 +859,12 @@ Library::ScanResult Library::scan(const QStringList &folders)
             continue;
         }
 
-        QVariantList titles;
-        const auto entries = listDir(folder.absoluteFilePath(), QDir::Dirs | QDir::Files);
+        const bool movies = PosterStore::isMovieCategory(folder.fileName());
+        QVariantList titles = movies ? scanMovies(folder.absoluteFilePath()) : QVariantList{};
+        const auto entries = movies ? QFileInfoList{} : foldersFirst(folder.absoluteFilePath());
         for (const auto &entry : entries) {
             if (entry.isDir()) {
-                const auto title = scanTitle(entry);
-                if (!title.isEmpty()) {
-                    titles.append(title);
-                }
+                titles.append(scanTitle(entry));
             } else if (isVideo(entry)) {
                 // a video file directly in the library folder is a movie
                 const QVariantMap episode{{u"name"_s, entry.completeBaseName()}, {u"path"_s, entry.absoluteFilePath()}};
@@ -407,6 +885,8 @@ Library::ScanResult Library::scan(const QStringList &folders)
             {u"path"_s, folder.absoluteFilePath()},
             // the path as configured: that is what the launch script names the icon copy after
             {u"icon"_s, categoryIcon(folderPath)},
+            // a folder of movies instead of shows
+            {u"movies"_s, movies},
             {u"titles"_s, titles},
         });
     }
@@ -420,6 +900,7 @@ void Library::setResult(const ScanResult &result)
     }
     m_categories = result.categories;
     m_missingFolders = result.missingFolders;
+    updateVisible();
     Q_EMIT categoriesChanged();
     saveCache();
 }

@@ -153,6 +153,25 @@ void IntroStore::saveMarks() const
     }
 }
 
+void IntroStore::queueMovie(const QString &path)
+{
+    if (path.isEmpty()) {
+        return;
+    }
+    const auto key = seasonKey({path}, QFileInfo(path).fileName());
+    if (m_covered.value(key).contains(path) || (m_process != nullptr && m_running.key == key)) {
+        return;
+    }
+    for (const auto &job : std::as_const(m_jobs)) {
+        if (job.key == key) {
+            return;
+        }
+    }
+    m_jobs.append(Job{key, {path}, false, true});
+    Q_EMIT pendingCountChanged();
+    startNext();
+}
+
 void IntroStore::queueSeason(const QStringList &episodes, const QString &seasonName, bool priority)
 {
     if (episodes.size() < 2) {
@@ -179,7 +198,7 @@ void IntroStore::queueSeason(const QStringList &episodes, const QString &seasonN
             break;
         }
     }
-    const Job job{key, episodes, priority};
+    const Job job{key, episodes, priority, false};
     if (priority) {
         m_jobs.prepend(job);
         // a background season makes room for the one on screen; the fingerprints it already made are kept
@@ -309,6 +328,9 @@ void IntroStore::startNext()
     const int creditsIndex = m_running.episodes.indexOf(credits.value(u"episode"_s).toString());
     if (!credits.isEmpty() && creditsIndex >= 0) {
         arguments << u"--credits-reference"_s << QString::number(creditsIndex) << QString::number(credits.value(u"start"_s).toDouble(), 'f', 2);
+    }
+    if (m_running.movie) {
+        arguments << u"--movie"_s;
     }
     arguments << m_running.episodes;
 

@@ -23,14 +23,30 @@ Item {
     // url of the folder's custom icon, empty if it has none
     required property string icon
     required property int episodeCount
+    // what is under the name, when it is not a number of episodes ("4 movies")
+    property string countText: ""
     // the season with the episode to continue with
     property bool current: false
+
+    // written on the folder's tab ("No. 3"), nothing when empty
+    property string tabLabel: ""
+    // where the tab of the custom icon is, as fractions of the picture (see folderTab in library.cpp)
+    property var tab: ({})
 
     property int tileWidth: Kirigami.Units.gridUnit * 11
     readonly property bool hasIcon: root.icon !== "" && iconImage.status !== Image.Error
 
     // double-click, like the other tiles; a single click does nothing
     signal activated()
+    signal contextMenuRequested()
+
+    // The tile can be dragged sideways (a lone season tile, see LibraryView). The tile itself
+    // does not move: whoever uses it follows dragMoved, dx and dy are how far the pointer went.
+    property bool draggable: false
+    readonly property bool dragging: mouseArea.dragging
+    signal dragStarted()
+    signal dragMoved(dx: real, dy: real)
+    signal dragEnded()
 
     width: tileWidth
     height: picture.height + Tuning.values.gridTitleGap + label.height + countLabel.height
@@ -40,6 +56,30 @@ Item {
 
         width: root.tileWidth
         height: root.tileWidth
+
+        // A custom icon sits directly on the backdrop, nothing behind it. So that it stands out
+        // from whatever is there: a very faint dark halo and a soft shadow, both in the icon's own shape.
+        Glow {
+            anchors.fill: artwork
+            source: artwork
+            visible: root.hasIcon
+            color: Qt.rgba(0, 0, 0, 0.45)
+            radius: 8
+            samples: 17
+            spread: 0.1
+            transparentBorder: true
+        }
+
+        DropShadow {
+            anchors.fill: artwork
+            source: artwork
+            visible: root.hasIcon
+            color: Qt.rgba(0, 0, 0, 0.6)
+            radius: 14
+            samples: 29
+            verticalOffset: 4
+            transparentBorder: true
+        }
 
         // what is shown, and what glows on hover: the custom icon or the drawn folder
         Item {
@@ -60,6 +100,25 @@ Item {
                 asynchronous: true
                 smooth: true
                 mipmap: true
+            }
+
+            // the label on the tab of the custom icon; drawn over the picture, the file is untouched
+            TabLabel {
+                // the picture as it is painted, it keeps its proportions inside the tile
+                readonly property real pictureX: (iconImage.width - iconImage.paintedWidth) / 2
+                readonly property real pictureY: (iconImage.height - iconImage.paintedHeight) / 2
+                // icons made like the user's own (400 x 410, tab at the top left), until the tab is known
+                readonly property var at: root.tab.width > 0
+                                          ? root.tab
+                                          : {x: 0.035, y: 0.054, width: 0.395, height: 0.156, stripWidth: 0.925, lightText: true}
+
+                visible: root.hasIcon && root.tabLabel !== "" && iconImage.status === Image.Ready
+                text: root.tabLabel
+                x: pictureX + at.x * iconImage.paintedWidth
+                y: pictureY + at.y * iconImage.paintedHeight
+                tabWidth: at.width * iconImage.paintedWidth
+                roomWidth: at.stripWidth * iconImage.paintedWidth
+                height: at.height * iconImage.paintedHeight
             }
 
             // own folder design, in Muon Dark greys, with the season's name on it
@@ -93,6 +152,17 @@ Item {
                         strokeWidth: 0
                         PathSvg { path: "M4 22 Q4 18 8 18 H92 Q96 18 96 22 V72 Q96 76 92 76 H8 Q4 76 4 72 Z" }
                     }
+                }
+
+                // the same label on the drawn folder's tab and the strip of its back under it
+                TabLabel {
+                    visible: root.tabLabel !== ""
+                    text: root.tabLabel
+                    x: drawnFolder.width * 0.04
+                    y: drawnFolder.width * 0.02
+                    tabWidth: drawnFolder.width * 0.36
+                    roomWidth: drawnFolder.width * 0.92
+                    height: drawnFolder.width * 0.16
                 }
 
                 Label {
@@ -153,7 +223,9 @@ Item {
 
         anchors.top: label.bottom
         width: root.tileWidth
-        text: KI18n.i18ncp("@info number of episodes in a season", "%1 episode", "%1 episodes", root.episodeCount)
+        text: root.countText !== ""
+              ? root.countText
+              : KI18n.i18ncp("@info number of episodes in a season", "%1 episode", "%1 episodes", root.episodeCount)
         opacity: 0.6
         font: Kirigami.Theme.smallFont
         horizontalAlignment: Text.AlignHCenter
@@ -164,6 +236,59 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
-        onDoubleClicked: root.activated()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+        property bool dragging: false
+        // where the press was, in window coordinates: the tile moves under the pointer
+        property real pressX: 0
+        property real pressY: 0
+
+        // a page that scrolls would take the drag for itself as soon as it goes up or down
+        preventStealing: root.draggable
+
+        cursorShape: dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        onPressed: function(mouse) {
+            const at = mapToItem(null, mouse.x, mouse.y)
+            pressX = at.x
+            pressY = at.y
+        }
+        onPositionChanged: function(mouse) {
+            if (!root.draggable || !(mouse.buttons & Qt.LeftButton)) {
+                return
+            }
+            const at = mapToItem(null, mouse.x, mouse.y)
+            const dx = at.x - pressX
+            const dy = at.y - pressY
+            if (!dragging) {
+                if (Math.hypot(dx, dy) < Kirigami.Units.gridUnit) {
+                    return
+                }
+                dragging = true
+                root.dragStarted()
+            }
+            root.dragMoved(dx, dy)
+        }
+        onReleased: {
+            if (dragging) {
+                dragging = false
+                root.dragEnded()
+            }
+        }
+        onCanceled: {
+            if (dragging) {
+                dragging = false
+                root.dragEnded()
+            }
+        }
+        onClicked: function(mouse) {
+            if (mouse.button === Qt.RightButton) {
+                root.contextMenuRequested()
+            }
+        }
+        onDoubleClicked: function(mouse) {
+            if (mouse.button === Qt.LeftButton) {
+                root.activated()
+            }
+        }
     }
 }

@@ -5,6 +5,8 @@
 #
 
 find_package(Qt6 REQUIRED COMPONENTS Network)
+# icon presets are .zip files
+find_package(KF6Archive REQUIRED)
 
 set_source_files_properties(Tuning.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -23,7 +25,16 @@ qt_add_qml_module(library
         LibraryView.qml
         PosterTile.qml
         SeasonTile.qml
+        TabLabel.qml
+        TabLabelBox.qml
+        PresetBox.qml
+        PresetDialogs.qml
+        PresetBrowser.qml
+        TipButton.qml
+        PresetSaveDialog.qml
+        PresetEquipDialog.qml
         PerRowBox.qml
+        RulerSlider.qml
         Tuning.qml
         TuningPanel.qml
     SOURCES
@@ -39,6 +50,12 @@ qt_add_qml_module(library
         tuningstore.cpp
         watchhistory.h
         watchhistory.cpp
+        hiddenstore.h
+        hiddenstore.cpp
+        presetstore.h
+        presetstore.cpp
+        presetequip.h
+        presetequip.cpp
 )
 
 # the spacing defaults locked in from the tuning panel
@@ -55,6 +72,7 @@ target_link_libraries(library PRIVATE
 
     KF6::ConfigCore
     KF6::ConfigGui
+    KF6::Archive
 
     Haruna::FrameDecoder
     Haruna::Settings

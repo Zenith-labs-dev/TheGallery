@@ -14,6 +14,8 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QSet>
+#include <QHash>
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
@@ -123,7 +125,75 @@ QString PosterStore::normalized(const QString &text)
     return result;
 }
 
-QString PosterStore::cleanName(const QString &folderName)
+bool PosterStore::isMovieCategory(const QString &category)
+{
+    return category.contains(u"movie"_s, Qt::CaseInsensitive) || category.contains(u"film"_s, Qt::CaseInsensitive);
+}
+
+namespace
+{
+// where the year of a movie is in its file name: "(1999)" if there is one, else the last
+// year that is not at the start ("Blade Runner 2049 (2017)", "Mollys Game 2017 HDRip", "2012 (2009)")
+QRegularExpressionMatch movieYearMatch(const QString &name)
+{
+    static const QRegularExpression inBrackets(u"[(\\[]\\s*((19|20)\\d{2})\\s*[)\\]]"_s);
+    QRegularExpressionMatch found;
+    auto it = inBrackets.globalMatch(name);
+    while (it.hasNext()) {
+        found = it.next();
+    }
+    if (found.hasMatch()) {
+        return found;
+    }
+    static const QRegularExpression bare(u"\\b((19|20)\\d{2})\\b"_s);
+    it = bare.globalMatch(name);
+    while (it.hasNext()) {
+        const auto match = it.next();
+        if (match.capturedStart() > 0) {
+            found = match;
+        }
+    }
+    return found;
+}
+
+QString spaced(const QString &fileName)
+{
+    QString name = fileName;
+    name.replace(u'_', u' ');
+    if (!name.contains(u' ')) {
+        name.replace(u'.', u' ');
+    }
+    return name;
+}
+}
+
+QString PosterStore::movieYear(const QString &fileName)
+{
+    const auto match = movieYearMatch(spaced(fileName));
+    return match.hasMatch() ? match.captured(1) : QString{};
+}
+
+QString PosterStore::movieName(const QString &fileName)
+{
+    auto name = spaced(fileName);
+    const auto match = movieYearMatch(name);
+    if (match.hasMatch()) {
+        // what follows the year is about the file: "UNRATED", "1080p WEB-DL", ...
+        name = name.left(match.capturedStart());
+    }
+    // which cut it is ("Saw I UNRATED") is not part of the name
+    static const QRegularExpression cut(u"\\b(unrated|uncut|remastered|theatrical( cut)?|extended( cut| edition)?|director'?s cut)\\b"_s,
+                                        QRegularExpression::CaseInsensitiveOption);
+    QString withoutCut = name;
+    withoutCut.remove(cut);
+    if (!withoutCut.trimmed().isEmpty()) {
+        name = withoutCut;
+    }
+    const auto cleaned = cleanName(name, true);
+    return cleaned.isEmpty() ? fileName : cleaned;
+}
+
+QString PosterStore::cleanName(const QString &folderName, bool keepYears)
 {
     QString name = folderName;
 
@@ -157,7 +227,7 @@ QString PosterStore::cleanName(const QString &folderName)
     static const QRegularExpression year(u"\\b(19|20)\\d{2}\\b"_s);
     QString withoutYear = name;
     withoutYear.remove(year);
-    if (!withoutYear.trimmed().isEmpty()) {
+    if (!keepYears && !withoutYear.trimmed().isEmpty()) {
         name = withoutYear;
     }
 
@@ -217,6 +287,10 @@ void PosterStore::startNextJob()
     }
     m_jobRunning = true;
     const auto job = m_jobs.dequeue();
+    if (isMovieCategory(job.category)) {
+        startMovieJob(job);
+        return;
+    }
     const auto query = cleanName(job.name);
     const bool anime = isAnimeCategory(job.category);
     const bool preferAnimation = isAnimationCategory(job.category);
@@ -257,6 +331,313 @@ void PosterStore::startNextJob()
     });
 }
 
+// A movie's poster: TMDB when a key is set, then iTunes, then Wikipedia; the first one that
+// has the movie of that name and year. Else the most likely one, marked as doubtful.
+void PosterStore::startMovieJob(const Job &job)
+{
+    // the name and the year come from the file's name
+    const auto fileName = QFileInfo(job.path).completeBaseName();
+    const auto query = movieName(fileName);
+    const auto year = movieYear(fileName);
+
+    using Source = std::function<void(const SearchCallback &)>;
+    auto sources = std::make_shared<QList<Source>>();
+    if (hasTmdbKey()) {
+        sources->append([this, query, year](const SearchCallback &callback) {
+            tmdbMovies(query, year, callback);
+        });
+    }
+    sources->append([this, query, year](const SearchCallback &callback) {
+        wikipediaMovies(query, year, callback);
+    });
+    // iTunes allows only about 20 searches a minute: asked for what Wikipedia does not have
+    sources->append([this, query](const SearchCallback &callback) {
+        itunesMovies(query, callback);
+    });
+
+    // what the sources before the current one gave
+    struct Progress {
+        QVariantMap likely;
+        bool allOk{true};
+    };
+    auto progress = std::make_shared<Progress>();
+    // asks source number index; holds itself only through the callbacks that are under way
+    auto ask = std::make_shared<std::function<void(int)>>();
+    std::weak_ptr<std::function<void(int)>> weakAsk = ask;
+    *ask = [this, job, query, year, sources, progress, weakAsk](int index) {
+        if (index >= sources->size()) {
+            if (!progress->likely.isEmpty()) {
+                applyAutoMatch(job, progress->likely, u"doubtful"_s);
+            } else if (progress->allOk) {
+                setEntry(job.path, QJsonObject{{u"status"_s, u"nomatch"_s}, {u"query"_s, query}});
+                finishJob(job, false);
+            } else {
+                // network problem, try again later
+                finishJob(job, true);
+            }
+            return;
+        }
+        const auto self = weakAsk.lock();
+        sources->at(index)([this, job, query, year, progress, self, index](bool ok, const QVariantList &candidates) {
+            if (!ok) {
+                progress->allOk = false;
+            }
+            bool sure = false;
+            const int match = movieMatch(candidates, query, year, &sure);
+            if (match >= 0 && sure) {
+                applyAutoMatch(job, candidates.at(match).toMap(), u"matched"_s);
+                return;
+            }
+            if (match >= 0 && progress->likely.isEmpty()) {
+                progress->likely = candidates.at(match).toMap();
+            }
+            if (self) {
+                (*self)(index + 1);
+            }
+        });
+    };
+    (*ask)(0);
+}
+
+namespace
+{
+// the words of a movie's name, for comparing: "The Matrix 1" -> matrix, "Clerks II" -> clerks 2,
+// "Cowboys & Aliens" -> cowboys and aliens
+QStringList movieWords(QString name)
+{
+    name = name.toLower();
+    name.replace(u'&', u" and "_s);
+    name.remove(u'\'');
+    name.remove(u'’');
+    static const QRegularExpression separators(u"[^\\p{L}\\p{N}]+"_s);
+    static const QHash<QString, QString> numerals{
+        {u"i"_s, u"1"_s},   {u"ii"_s, u"2"_s},   {u"iii"_s, u"3"_s}, {u"iv"_s, u"4"_s}, {u"v"_s, u"5"_s},
+        {u"vi"_s, u"6"_s},  {u"vii"_s, u"7"_s},  {u"viii"_s, u"8"_s}, {u"one"_s, u"1"_s}, {u"two"_s, u"2"_s},
+        {u"three"_s, u"3"_s},
+    };
+    QStringList words;
+    const auto parts = name.split(separators, Qt::SkipEmptyParts);
+    for (const auto &part : parts) {
+        if (part == u"the"_s || part == u"a"_s || part == u"an"_s || part.startsWith(u"vol"_s)) {
+            continue;
+        }
+        words.append(numerals.value(part, part));
+    }
+    // the first of a series: "The Matrix 1", "Saw I"
+    if (words.size() > 1 && words.last() == u"1"_s) {
+        words.removeLast();
+    }
+    return words;
+}
+}
+
+int PosterStore::movieMatch(const QVariantList &candidates, const QString &query, const QString &year, bool *sure)
+{
+    const auto wanted = movieWords(query);
+    const auto wantedJoined = wanted.join(QString{});
+    const QSet<QString> wantedSet(wanted.cbegin(), wanted.cend());
+    int best = -1;
+    int bestScore = 0;
+    for (int i = 0; i < candidates.size(); ++i) {
+        const auto candidate = candidates.at(i).toMap();
+        if (candidate.value(u"image"_s).toString().isEmpty() || wanted.isEmpty()) {
+            continue;
+        }
+        const auto words = movieWords(candidate.value(u"name"_s).toString());
+        if (words.isEmpty()) {
+            continue;
+        }
+        const bool exact = words == wanted;
+        bool close = false;
+        if (!exact) {
+            // "The Matrix 2" is close to "The Matrix Reloaded"
+            const auto joined = words.join(QString{});
+            int common = 0;
+            while (common < joined.size() && common < wantedJoined.size() && joined.at(common) == wantedJoined.at(common)) {
+                ++common;
+            }
+            // "Demon Slayer Mugen Train" is "Demon Slayer: Kimetsu no Yaiba - The Movie: Mugen Train",
+            // "Indiana Jones Raiders of the Lost Ark" is "Raiders of the Lost Ark"
+            const QSet<QString> set(words.cbegin(), words.cend());
+            const auto shared = QSet<QString>(set).intersect(wantedSet).size();
+            const auto all = QSet<QString>(set).unite(wantedSet).size();
+            const auto smaller = std::min(set.size(), wantedSet.size());
+            close = (common >= 4 && common >= std::min(joined.size(), wantedJoined.size()) * 0.6) || (smaller >= 2 && shared == smaller)
+                || shared >= all * 0.6;
+        }
+        const auto candidateYear = candidate.value(u"year"_s).toString();
+        const bool yearKnown = !year.isEmpty() && !candidateYear.isEmpty();
+        const bool sameYear = yearKnown && std::abs(candidateYear.toInt() - year.toInt()) <= 1;
+
+        int score = 0;
+        if (exact && (sameYear || year.isEmpty())) {
+            score = 5;
+        } else if (exact && !yearKnown) {
+            score = 4;
+        } else if (close && sameYear) {
+            score = 3;
+        } else if (close && !yearKnown) {
+            score = 2;
+        } else if (exact) {
+            // same name, another year: a remake or the original
+            score = 1;
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            best = i;
+        }
+    }
+    *sure = bestScore >= 3;
+    return best;
+}
+
+void PosterStore::tmdbMovies(const QString &query, const QString &year, const SearchCallback &callback)
+{
+    QUrl url(u"https://api.themoviedb.org/3/search/movie"_s);
+    QUrlQuery urlQuery;
+    urlQuery.addQueryItem(u"query"_s, QString::fromUtf8(QUrl::toPercentEncoding(query)));
+    urlQuery.addQueryItem(u"include_adult"_s, u"false"_s);
+    if (!year.isEmpty()) {
+        urlQuery.addQueryItem(u"year"_s, year);
+    }
+    url.setQuery(urlQuery);
+    auto *reply = m_network->get(tmdbRequest(url));
+    connect(reply, &QNetworkReply::finished, this, [reply, callback]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            callback(false, {});
+            return;
+        }
+        QVariantList movies;
+        const auto results = QJsonDocument::fromJson(reply->readAll()).object().value(u"results"_s).toArray();
+        for (const auto &item : results) {
+            const auto movie = item.toObject();
+            const auto file = movie.value(u"poster_path"_s).toString();
+            if (file.isEmpty()) {
+                continue;
+            }
+            movies.append(QVariantMap{
+                {u"source"_s, u"TMDB"_s},
+                {u"name"_s, movie.value(u"title"_s).toString()},
+                {u"year"_s, movie.value(u"release_date"_s).toString().left(4)},
+                {u"thumb"_s, QString(u"https://image.tmdb.org/t/p/w342"_s + file)},
+                {u"image"_s, QString(u"https://image.tmdb.org/t/p/w780"_s + file)},
+            });
+        }
+        callback(true, movies);
+    });
+}
+
+void PosterStore::itunesMovies(const QString &query, const SearchCallback &callback)
+{
+    QUrl url(u"https://itunes.apple.com/search"_s);
+    QUrlQuery urlQuery;
+    urlQuery.addQueryItem(u"term"_s, QString::fromUtf8(QUrl::toPercentEncoding(query)));
+    urlQuery.addQueryItem(u"media"_s, u"movie"_s);
+    urlQuery.addQueryItem(u"entity"_s, u"movie"_s);
+    urlQuery.addQueryItem(u"limit"_s, u"12"_s);
+    url.setQuery(urlQuery);
+    auto *reply = m_network->get(makeRequest(url));
+    connect(reply, &QNetworkReply::finished, this, [reply, callback]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            callback(false, {});
+            return;
+        }
+        QVariantList movies;
+        const auto results = QJsonDocument::fromJson(reply->readAll()).object().value(u"results"_s).toArray();
+        for (const auto &item : results) {
+            const auto movie = item.toObject();
+            // ".../100x100bb.jpg": the same picture in another size by asking for it
+            const auto small = movie.value(u"artworkUrl100"_s).toString();
+            if (!small.contains(u"100x100bb"_s)) {
+                continue;
+            }
+            auto thumb = small;
+            thumb.replace(u"100x100bb"_s, u"240x360bb"_s);
+            auto image = small;
+            image.replace(u"100x100bb"_s, u"800x1200bb"_s);
+            movies.append(QVariantMap{
+                {u"source"_s, u"iTunes"_s},
+                {u"name"_s, movie.value(u"trackName"_s).toString()},
+                {u"year"_s, movie.value(u"releaseDate"_s).toString().left(4)},
+                {u"thumb"_s, thumb},
+                {u"image"_s, image},
+            });
+        }
+        callback(true, movies);
+    });
+}
+
+void PosterStore::wikipediaMovies(const QString &query, const QString &year, const SearchCallback &callback)
+{
+    // the picture of the articles found for "<name> <year> film", which for a film is its poster
+    QUrl url(u"https://en.wikipedia.org/w/api.php"_s);
+    QUrlQuery urlQuery;
+    urlQuery.addQueryItem(u"action"_s, u"query"_s);
+    urlQuery.addQueryItem(u"format"_s, u"json"_s);
+    urlQuery.addQueryItem(u"generator"_s, u"search"_s);
+    urlQuery.addQueryItem(u"gsrsearch"_s, QString::fromUtf8(QUrl::toPercentEncoding(query + u' ' + year + u" film"_s)));
+    urlQuery.addQueryItem(u"gsrlimit"_s, u"5"_s);
+    urlQuery.addQueryItem(u"prop"_s, u"pageimages|description"_s);
+    urlQuery.addQueryItem(u"piprop"_s, u"thumbnail"_s);
+    urlQuery.addQueryItem(u"pithumbsize"_s, u"600"_s);
+    urlQuery.addQueryItem(u"pilicense"_s, u"any"_s);
+    url.setQuery(urlQuery);
+    auto *reply = m_network->get(makeRequest(url));
+    connect(reply, &QNetworkReply::finished, this, [reply, callback]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            callback(false, {});
+            return;
+        }
+        const auto pages = QJsonDocument::fromJson(reply->readAll()).object().value(u"query"_s).toObject().value(u"pages"_s).toObject();
+        // in the order of the search's results
+        QMap<int, QVariantMap> ordered;
+        static const QRegularExpression suffix(u"\\s*\\(((19|20)\\d{2})?[^)]*film[^)]*\\)\\s*$"_s);
+        for (const auto &item : pages) {
+            const auto page = item.toObject();
+            const auto image = page.value(u"thumbnail"_s).toObject().value(u"source"_s).toString();
+            if (image.isEmpty()) {
+                continue;
+            }
+            // "Alien (film)", "The Mummy (1999 film)"
+            auto name = page.value(u"title"_s).toString();
+            const auto match = suffix.match(name);
+            QString year;
+            if (match.hasMatch()) {
+                year = match.captured(1);
+                name = name.left(match.capturedStart());
+            }
+            // "1999 film by the Wachowskis"; a soundtrack, an actor or a series of films is not the film
+            const auto description = page.value(u"description"_s).toString();
+            static const QRegularExpression aFilm(u"\\b(film|movie)\\b(?! (series|franchise|director|producer|actor|score|soundtrack))"_s,
+                                                  QRegularExpression::CaseInsensitiveOption);
+            if (!description.isEmpty() && !aFilm.match(description).hasMatch()) {
+                continue;
+            }
+            static const QRegularExpression aYear(u"\\b((19|20)\\d{2})\\b"_s);
+            const auto yearMatch = aYear.match(description);
+            if (year.isEmpty() && yearMatch.hasMatch()) {
+                year = yearMatch.captured(1);
+            }
+            ordered.insert(page.value(u"index"_s).toInt(),
+                           QVariantMap{
+                               {u"source"_s, u"Wikipedia"_s},
+                               {u"name"_s, name},
+                               {u"year"_s, year},
+                               {u"thumb"_s, image},
+                               {u"image"_s, image},
+                           });
+        }
+        QVariantList movies;
+        for (const auto &movie : std::as_const(ordered)) {
+            movies.append(movie);
+        }
+        callback(true, movies);
+    });
+}
+
 void PosterStore::applyAutoMatch(const Job &job, const QVariantMap &candidate, const QString &status)
 {
     download(job.path, candidate.value(u"image"_s).toUrl(), [=, this](const QString &file) {
@@ -278,7 +659,7 @@ void PosterStore::applyAutoMatch(const Job &job, const QVariantMap &candidate, c
                      {u"source"_s, candidate.value(u"source"_s).toString()},
                      {u"matchedName"_s, candidate.value(u"name"_s).toString()},
                      {u"year"_s, candidate.value(u"year"_s).toString()},
-                     {u"query"_s, cleanName(job.name)},
+                     {u"query"_s, isMovieCategory(job.category) ? movieName(QFileInfo(job.path).completeBaseName()) : cleanName(job.name)},
                      {u"userChoice"_s, false},
                  });
         finishJob(job, false);
@@ -613,6 +994,25 @@ void PosterStore::tmdbPosters(int showId, const QString &name, const QString &ye
 void PosterStore::searchCandidates(const QString &path, const QString &query, const QString &category)
 {
     const int serial = ++m_searchSerial;
+    if (isMovieCategory(category)) {
+        // movies: what each of the movie sources finds for the name (and the year of the file, if any)
+        const auto year = movieYear(QFileInfo(path).completeBaseName());
+        auto candidates = std::make_shared<QVariantList>();
+        auto pending = std::make_shared<int>(hasTmdbKey() ? 3 : 2);
+        const auto done = [this, serial, path, candidates, pending](bool, const QVariantList &more) {
+            candidates->append(more.mid(0, 8));
+            --*pending;
+            if (serial == m_searchSerial) {
+                Q_EMIT candidatesReady(path, *candidates, *pending == 0);
+            }
+        };
+        if (hasTmdbKey()) {
+            tmdbMovies(query, {}, done);
+        }
+        itunesMovies(query, done);
+        wikipediaMovies(query, year, done);
+        return;
+    }
     const bool anime = isAnimeCategory(category);
     const auto first = anime ? Source::AniList : Source::TVmaze;
     const auto second = anime ? Source::TVmaze : Source::AniList;

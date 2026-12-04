@@ -69,6 +69,12 @@ constexpr int PURE_BLACK_LEVEL = 24;
 // the end of the episode that is searched for credits: the last quarter, 10 minutes at most
 constexpr double VIDEO_TAIL_FRACTION = 0.25;
 constexpr double VIDEO_TAIL_SECONDS = 600.0;
+// how much of the end is looked at; more for a movie ("--movie")
+double videoTailSeconds = VIDEO_TAIL_SECONDS;
+// A movie's scrolling credits are denser than an episode's cards (less of the picture is pure
+// black), and movie files often have a key frame only once a minute.
+double pureBlackShare = 0.90;
+double maxCreditsGapSeconds = 60.0;
 // credits may be interrupted by studio logos or a short scene for this long
 // (key frames of still credits can be 30 seconds apart by themselves)
 constexpr double MAX_CREDITS_GAP_SECONDS = 60.0;
@@ -327,7 +333,7 @@ FrameKind classify(const uchar *pixels, double time)
     // Credit cards are almost entirely black (a night scene with lamps is not), and small
     // print credits light up well under 1% of the picture.
     // The background of a card is pure black; a night scene is dark, but not black all over.
-    const bool blackBackground = pureBlack / total >= 0.90 && (dark - pureBlack) / total <= 0.05;
+    const bool blackBackground = pureBlack / total >= pureBlackShare && (dark - pureBlack) / total <= 0.05;
     kind.credits = blackBackground && bright / total >= 0.0005 && bright / total <= 0.08 && edges / total >= 0.0015;
     kind.compatible = kind.credits || kind.black || (blackBackground && bright / total < 0.02);
     kind.scene = dark / total < 0.70;
@@ -424,7 +430,7 @@ double findVideoCreditsStart(const Episode &episode)
     if (episode.duration < 240) {
         return -1;
     }
-    const double window = std::min(VIDEO_TAIL_SECONDS, episode.duration * VIDEO_TAIL_FRACTION);
+    const double window = std::min(videoTailSeconds, episode.duration * VIDEO_TAIL_FRACTION);
     const double windowStart = episode.duration - window;
     const auto frames = scanFrames(episode.path, windowStart, -1, true, 0);
     if (frames.size() < 5) {
@@ -450,7 +456,7 @@ double findVideoCreditsStart(const Episode &episode)
     for (int i = last - 1; i >= 0; --i) {
         const auto &frame = frames.at(i);
         const double gap = earliestCompatible - frame.time;
-        if (gap > MAX_CREDITS_GAP_SECONDS) {
+        if (gap > maxCreditsGapSeconds) {
             break;
         }
         if (frame.scene) {
@@ -484,7 +490,7 @@ double findVideoCreditsStart(const Episode &episode)
         sceneInGap = false;
         // text has to keep coming: a single card (or a lamp in the dark) long before the
         // rest is not the start of the credits
-        if (frame.credits && frames.at(first).time - frame.time <= MAX_CREDITS_GAP_SECONDS) {
+        if (frame.credits && frames.at(first).time - frame.time <= maxCreditsGapSeconds) {
             first = i;
         }
     }
@@ -681,6 +687,11 @@ int main(int argc, char *argv[])
             outFile = args.takeFirst();
         } else if (arg == u"--cache"_s && !args.isEmpty()) {
             cacheDir = args.takeFirst();
+        } else if (arg == u"--movie"_s) {
+            // a movie's credits are longer than an episode's
+            videoTailSeconds = 900.0;
+            pureBlackShare = 0.84;
+            maxCreditsGapSeconds = 95.0;
         } else if (arg == u"--reference"_s && args.size() >= 3) {
             referenceIndex = args.takeFirst().toInt();
             referenceStart = args.takeFirst().toDouble();

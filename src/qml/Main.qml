@@ -31,9 +31,13 @@ ApplicationWindow {
     property var acceptedSubtitleTypes: ["application/x-subrip", "text/x-ssa", "text/x-microdvd"]
     // true while the library (home screen or a show's page) covers the player
     property bool libraryOpen: LibrarySettings.showOnStartup && CommandLineOptions.startupUrls.length === 0
+    // { name, category } when a movie of the library is playing, else null
+    readonly property var playingMovie: libraryView.movieInfo(mpv.currentUrl.toString())
     readonly property string libraryBackText: libraryView.currentTitleName !== ""
         ? KI18n.i18nc("@action:button %1 is the name of a show", "Back to %1", libraryView.currentTitleName)
-        : KI18n.i18nc("@action:button", "Back to Library")
+        : playingMovie !== null
+          ? KI18n.i18nc("@action:button %1 is the name of the folder of movies", "Back to %1", playingMovie.category)
+          : KI18n.i18nc("@action:button", "Back to Library")
 
     // The player's Back buttons. Shares the library's short lock, so the clicks of
     // one double-click can't also press the library's Back button that appears in its place.
@@ -391,6 +395,8 @@ ApplicationWindow {
         }
         // a next episode in the library's order
         hasNextEpisode: !!libraryView.adjacentEpisode(mpv.currentUrl.toString(), 1)
+        movie: appWindow.playingMovie !== null
+        movieCategory: appWindow.playingMovie !== null ? appWindow.playingMovie.category : ""
 
         onSkipCredits: function(creditsEnd) {
             // the credits were reached: the episode counts as watched before the next one starts

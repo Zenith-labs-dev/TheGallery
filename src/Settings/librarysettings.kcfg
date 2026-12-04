@@ -18,6 +18,29 @@
     <entry name="Backdrop" type="String">
       <default>theater</default>
     </entry>
+    <!-- "No. 3" on the tab of the season folders -->
+    <entry name="SeasonTabLabels" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- how the season is written on the tab: "number" (No. 3), "short" (S 3) or "se" (SE 3) -->
+    <entry name="SeasonTabLabelStyle" type="String">
+      <default>se</default>
+    </entry>
+    <!-- two digits on the tab: No. 03, S03 -->
+    <entry name="SeasonTabLabelTwoDigits" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- icon presets: the name put into the packs made here, and where community packs are listed
+         (the address of a GitHub repository, or a folder on this computer) -->
+    <entry name="PresetCreator" type="String"></entry>
+    <!-- a web address (https://) where the creator can be tipped, put into the packs made here -->
+    <entry name="PresetTipLink" type="String"></entry>
+    <entry name="PresetSource" type="String"></entry>
+    <!-- The shows whose season folders get a tab label, by name (case, punctuation and years
+         don't matter). No other show has tab labels. -->
+    <entry name="SeasonTabLabelShows" type="StringList">
+      <default>Bleach</default>
+    </entry>
     <entry name="ShowOnStartup" type="Bool">
       <default>true</default>
     </entry>

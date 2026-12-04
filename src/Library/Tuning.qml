@@ -84,7 +84,8 @@ QtObject {
     // Not a slider, and kept per category: how many shows per row in the grids of the open
     // category (4 to 12), the posters scale to fill the width. 9 unless chosen otherwise; a
     // saved 0 is the "Auto" choice that existed for a while, it counts as 9 too.
-    readonly property int defaultShowsPerRow: 9
+    // 8 for a category of movies; set by LibraryView
+    property int defaultShowsPerRow: 9
     readonly property int showsPerRow: {
         if (root.category === "") {
             return 0
