@@ -16,6 +16,10 @@ qt_add_qml_module(library
     URI org.kde.haruna.library
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/src/org/kde/haruna/library
     IMPORT_PATH ${CMAKE_BINARY_DIR}
+    # the font of the "Elegance" header (SIL Open Font License), with its licence file
+    RESOURCES
+        fonts/CormorantGaramond-Italic.ttf
+        fonts/CormorantGaramond-OFL.txt
     QML_FILES
         Backdrop.qml
         CategoryCard.qml
@@ -31,6 +35,10 @@ qt_add_qml_module(library
         PresetDialogs.qml
         PresetBrowser.qml
         TipButton.qml
+        ColumnsToggle.qml
+        ElegancePage.qml
+        EleganceButton.qml
+        ShowArrow.qml
         PresetSaveDialog.qml
         PresetEquipDialog.qml
         PerRowBox.qml
@@ -66,6 +74,7 @@ qt_add_resources(library tuning_defaults
 
 target_link_libraries(library PRIVATE
     Qt6::Core
+    Qt6::DBus
     Qt6::Gui
     Qt6::Network
     Qt6::Qml

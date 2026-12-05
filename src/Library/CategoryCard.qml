@@ -25,6 +25,9 @@ Item {
     required property var posterUrls
 
     property int cardWidth: Kirigami.Units.gridUnit * 28
+    // a card that is not a category ("Elegance"): its name and a fine line around it in this colour
+    property color accent: "transparent"
+    readonly property bool accented: accent.a > 0
     readonly property int cornerRadius: Math.round(cardWidth * 0.028)
 
     // double-click, like opening a folder in a file manager; a single click does nothing
@@ -167,7 +170,7 @@ Item {
             anchors.rightMargin: Kirigami.Units.largeSpacing
             text: root.name
             textFormat: Text.PlainText
-            color: "#ffffff"
+            color: root.accented ? root.accent : "#ffffff"
             font.pixelSize: Math.max(14, Math.round(root.height * 0.17))
             font.bold: true
             horizontalAlignment: Text.AlignHCenter
@@ -190,5 +193,14 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         onDoubleClicked: root.activated()
+    }
+
+    Rectangle {
+        anchors.fill: card
+        visible: root.accented
+        radius: root.cornerRadius
+        color: "transparent"
+        border.width: 1
+        border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.75)
     }
 }

@@ -11,6 +11,8 @@
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
+class QFileSystemWatcher;
+
 /**
  * Storage behind the (temporary) spacing tuning panel, see Tuning.qml.
  *
@@ -31,11 +33,23 @@ public:
     // the values changed in the panel
     Q_INVOKABLE QVariantMap loadOverrides() const;
     Q_INVOKABLE void saveOverrides(const QVariantMap &overrides) const;
+    // Changes single values in the file and returns all of what is in it then. The file is
+    // read again first, so that what another window of the app (or an older one that is
+    // still open) saved in the meantime is kept: only the keys given here change.
+    Q_INVOKABLE QVariantMap saveValues(const QVariantMap &values) const;
+    Q_INVOKABLE QVariantMap removeValues(const QStringList &keys) const;
     // writes values as the new defaults into the source folder, returns the file written or an empty string
     Q_INVOKABLE QString lockIn(const QVariantMap &values) const;
 
+Q_SIGNALS:
+    // the file was changed, by this or by another window of the app
+    void overridesChanged();
+
 private:
     static QString overridesFile();
+    void watch();
+
+    QFileSystemWatcher *m_watcher{nullptr};
 };
 
 #endif // TUNINGSTORE_H

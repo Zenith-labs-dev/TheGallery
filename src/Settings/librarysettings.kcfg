@@ -36,11 +36,6 @@
     <!-- a web address (https://) where the creator can be tipped, put into the packs made here -->
     <entry name="PresetTipLink" type="String"></entry>
     <entry name="PresetSource" type="String"></entry>
-    <!-- The shows whose season folders get a tab label, by name (case, punctuation and years
-         don't matter). No other show has tab labels. -->
-    <entry name="SeasonTabLabelShows" type="StringList">
-      <default>Bleach</default>
-    </entry>
     <entry name="ShowOnStartup" type="Bool">
       <default>true</default>
     </entry>

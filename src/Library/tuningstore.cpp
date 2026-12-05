@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -18,7 +19,32 @@ using namespace Qt::StringLiterals;
 
 TuningStore::TuningStore(QObject *parent)
     : QObject{parent}
+    , m_watcher{new QFileSystemWatcher(this)}
 {
+    // the folder is watched: the file is replaced, not written in place, when it is saved
+    QDir().mkpath(QFileInfo(overridesFile()).absolutePath());
+    m_watcher->addPath(QFileInfo(overridesFile()).absolutePath());
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &TuningStore::overridesChanged);
+}
+
+QVariantMap TuningStore::saveValues(const QVariantMap &values) const
+{
+    auto all = loadOverrides();
+    for (auto it = values.begin(); it != values.end(); ++it) {
+        all.insert(it.key(), it.value());
+    }
+    saveOverrides(all);
+    return all;
+}
+
+QVariantMap TuningStore::removeValues(const QStringList &keys) const
+{
+    auto all = loadOverrides();
+    for (const auto &key : keys) {
+        all.remove(key);
+    }
+    saveOverrides(all);
+    return all;
 }
 
 QString TuningStore::overridesFile()

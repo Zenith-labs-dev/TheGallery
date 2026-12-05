@@ -199,10 +199,17 @@ QVariantList PresetEquip::seasonRanges(const QVariantMap &title)
         int lowest = 0;
         int highest = 0;
         bool local = false;
+        // the season number the files carry, if they all carry the same one (-1: none, -2: several)
+        int fileSeason = -1;
         for (const auto &episodeEntry : episodes) {
             const auto parsed = parseEpisode(episodeEntry.toMap().value(u"name"_s).toString());
             const int value = parsed.season >= 0 ? parsed.episode : parsed.absolute;
             local = local || parsed.season >= 0;
+            if (parsed.season >= 0 && fileSeason != -2) {
+                fileSeason = fileSeason == -1 || fileSeason == parsed.season ? parsed.season : -2;
+            } else if (parsed.season < 0 && fileSeason >= 0) {
+                fileSeason = -2;
+            }
             if (value > 0) {
                 lowest = lowest == 0 ? value : std::min(lowest, value);
                 highest = std::max(highest, value);
@@ -212,10 +219,13 @@ QVariantList PresetEquip::seasonRanges(const QVariantMap &title)
         int last = 0;
         if (number >= 0 && highest > 0) {
             // numbered within the season (S02E01, or starting again at 1): after the season before
-            if (local || (previousLast > 0 && lowest <= previousLast)) {
+            // (but S02 Ep26 after S01 Ep25 goes on counting through the show: overall numbers)
+            const bool goesOn = previousLast > 0 && lowest == previousLast + 1 && lowest > 1;
+            if (!goesOn && (local || (previousLast > 0 && lowest <= previousLast))) {
                 if (chainKnown) {
                     first = previousLast + 1;
-                    last = previousLast + highest;
+                    // (files that go on counting from another season's: S17E14 to S17E26 are 13)
+                    last = previousLast + (fileSeason >= 0 && fileSeason != number ? highest - lowest + 1 : highest);
                 }
             } else {
                 first = lowest;
@@ -233,7 +243,30 @@ QVariantList PresetEquip::seasonRanges(const QVariantMap &title)
             {u"first"_s, first},
             {u"last"_s, last},
             {u"count"_s, int(episodes.size())},
+            {u"fileSeason"_s, fileSeason},
+            {u"fileFirst"_s, lowest},
+            {u"fileLast"_s, highest},
         });
+    }
+    // files that carry another season's number (S17E14 in "Season 18"): each season those
+    // files are spread over gets its share of them, the season of that number too
+    QSet<int> spreadSeasons;
+    for (const auto &entry : std::as_const(ranges)) {
+        const auto range = entry.toMap();
+        const int fileSeason = range.value(u"fileSeason"_s).toInt();
+        if (fileSeason >= 0 && range.value(u"number"_s).toInt() >= 0 && fileSeason != range.value(u"number"_s).toInt()) {
+            spreadSeasons.insert(fileSeason);
+        }
+    }
+    for (auto &entry : ranges) {
+        auto range = entry.toMap();
+        const int fileSeason = range.value(u"fileSeason"_s).toInt();
+        if (fileSeason >= 0 && spreadSeasons.contains(fileSeason) && range.value(u"number"_s).toInt() >= 0 && range.value(u"fileFirst"_s).toInt() > 0) {
+            range.insert(u"namedSeason"_s, fileSeason);
+            range.insert(u"namedFirst"_s, range.value(u"fileFirst"_s));
+            range.insert(u"namedLast"_s, range.value(u"fileLast"_s));
+            entry = range;
+        }
     }
     return ranges;
 }
@@ -264,6 +297,10 @@ QVariantMap PresetEquip::plan(const QString &sourceDir, const QString &targetDir
         QString folder;
         int first{0};
         int last{0};
+        // files named S<namedSeason>E<namedFirst..namedLast> are this season's; -1: no such rule
+        int namedSeason{-1};
+        int namedFirst{0};
+        int namedLast{0};
     };
     QList<Season> presetSeasons;
     for (const auto &entry : seasons) {
@@ -273,6 +310,11 @@ QVariantMap PresetEquip::plan(const QString &sourceDir, const QString &targetDir
         item.folder = safeFolderName(season.value(u"folder"_s).toString());
         item.first = season.value(u"first"_s).toInt();
         item.last = season.value(u"last"_s).toInt();
+        if (season.contains(u"namedSeason"_s) && season.value(u"namedSeason"_s).toInt() >= 0 && season.value(u"namedFirst"_s).toInt() > 0) {
+            item.namedSeason = season.value(u"namedSeason"_s).toInt();
+            item.namedFirst = season.value(u"namedFirst"_s).toInt();
+            item.namedLast = season.value(u"namedLast"_s).toInt();
+        }
         if (item.number >= 0 && !item.folder.isEmpty()) {
             presetSeasons.append(item);
         }
@@ -326,13 +368,30 @@ QVariantMap PresetEquip::plan(const QString &sourceDir, const QString &targetDir
         const Season *season = nullptr;
         QString note;
         if (parsed.season >= 0) {
+            // a season number the preset spreads over several seasons (S17E01 to S17E40 over
+            // seasons 17 to 19): the season whose share of those episodes it is in
+            bool spread = false;
             for (const auto &candidate : std::as_const(presetSeasons)) {
-                if (candidate.number == parsed.season) {
+                if (candidate.namedSeason != parsed.season) {
+                    continue;
+                }
+                spread = true;
+                if (parsed.episode >= candidate.namedFirst && parsed.episode <= candidate.namedLast) {
                     season = &candidate;
+                    break;
                 }
             }
-            if (!season) {
-                note = u"Season %1 is not in the preset"_s.arg(parsed.season);
+            if (!season && spread) {
+                note = u"Episode %1 of season %2 is in none of the preset's seasons"_s.arg(parsed.episode).arg(parsed.season);
+            } else if (!season) {
+                for (const auto &candidate : std::as_const(presetSeasons)) {
+                    if (candidate.number == parsed.season) {
+                        season = &candidate;
+                    }
+                }
+                if (!season) {
+                    note = u"Season %1 is not in the preset"_s.arg(parsed.season);
+                }
             }
         } else if (parsed.absolute > 0) {
             for (const auto &candidate : std::as_const(presetSeasons)) {

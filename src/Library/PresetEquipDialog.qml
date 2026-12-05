@@ -213,7 +213,9 @@ Dialog {
 
                 model: ["Whole show"].concat(root.seasons.map(season => season.first > 0
                                                                         ? "%1  (episodes %2-%3)".arg(season.folder).arg(season.first).arg(season.last)
-                                                                        : season.folder))
+                                                                        : season.namedSeason >= 0
+                                                                          ? "%1  (S%2 episodes %3-%4)".arg(season.folder).arg(season.namedSeason).arg(season.namedFirst).arg(season.namedLast)
+                                                                          : season.folder))
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                 onActivated: root.plan = null
             }

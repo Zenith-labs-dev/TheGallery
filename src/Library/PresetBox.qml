@@ -105,7 +105,7 @@ Row {
 
         visible: root.picked !== null && !root.collapsed && root.state.packs.length === 1
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, root.compact ? 250 : 340)
+        width: Math.min(implicitWidth, root.compact ? 186 : 340)
         text: root.picked ? root.picked.title : ""
         textFormat: Text.PlainText
         color: root.ink
@@ -129,7 +129,7 @@ Row {
 
         visible: root.state.packs.length > 1 && !root.collapsed
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(pickedLabel.implicitWidth, root.compact ? 170 : 280) + 22
+        width: Math.min(pickedLabel.implicitWidth, root.compact ? 112 : 280) + 22
         height: 18
         color: pickerMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
         border.width: 1

@@ -18,9 +18,15 @@ Item {
     // How wide the curtain at each side is ("theater"), 0 for the backdrops without curtains:
     // the open backdrop is between sideWidth and width - sideWidth.
     readonly property real curtainWidth: Math.min(width * 0.13, 230)
-    readonly property real sideWidth: style === "theater" ? curtainWidth : 0
+    // How far the curtains are pulled back towards the edges of the window, to make room on
+    // the stage: they slide out as they are (their folds keep their width), this much of each
+    // is then outside the window.
+    property real pullBack: 0
+    readonly property real shownCurtain: Math.max(0, curtainWidth - Math.max(0, pullBack))
+    readonly property real sideWidth: style === "theater" ? shownCurtain : 0
 
     onStyleChanged: canvas.requestPaint()
+    onPullBackChanged: canvas.requestPaint()
 
     Canvas {
         id: canvas
@@ -70,12 +76,14 @@ Item {
             glow(ctx, w / 2, h * 0.4, Math.max(w, h) * 0.55,
                  [[0, "rgba(255,214,160,0.13)"], [0.5, "rgba(255,190,130,0.05)"], [1, "rgba(0,0,0,0)"]])
 
-            const curtain = root.curtainWidth
+            // (pulled back: the outer part of each curtain is outside the window)
+            const pulled = root.curtainWidth - root.shownCurtain
+            const curtain = root.shownCurtain
             const folds = 5
-            const fold = curtain / folds
+            const fold = root.curtainWidth / folds
             for (const left of [true, false]) {
                 for (let i = 0; i < folds; ++i) {
-                    const x = left ? i * fold : w - (i + 1) * fold
+                    const x = left ? i * fold - pulled : w - (i + 1) * fold + pulled
                     const gradient = ctx.createLinearGradient(x, 0, x + fold, 0)
                     gradient.addColorStop(0, "#160204")
                     gradient.addColorStop(left ? 0.45 : 0.55, "#470a0e")

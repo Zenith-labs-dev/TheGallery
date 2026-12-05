@@ -43,8 +43,23 @@ ApplicationWindow {
     // one double-click can't also press the library's Back button that appears in its place.
     function backFromPlayer() : void {
         if (libraryView.navigationAllowed()) {
+            // up one level: the season (or the show) the playing episode is in
+            libraryView.openParentOf(mpv.currentUrl.toString())
             appWindow.showLibrary()
         }
+    }
+
+    // The top bar's Elegance button in the player: the Elegance page, and the button again returns here.
+    property bool pausedBeforeElegance: true
+    // where the library's first page has its Elegance button (the player's bar puts its own there)
+    readonly property real eleganceSpotX: libraryView.eleganceHomeX
+    function openEleganceFromPlayer() : void {
+        if (!libraryView.navigationAllowed()) {
+            return
+        }
+        appWindow.pausedBeforeElegance = mpv.pause
+        appWindow.showLibrary()
+        libraryView.openElegance(true)
     }
 
     function showLibrary() : void {
@@ -422,6 +437,12 @@ ApplicationWindow {
             appWindow.playFromLibrary(path)
         }
         onSettingsRequested: HarunaApp.actions.configureAction.trigger()
+        onBackToPlayerRequested: {
+            appWindow.libraryOpen = false
+            mpv.focus = true
+            // (what was playing plays on, what was paused stays paused)
+            mpv.pause = appWindow.pausedBeforeElegance
+        }
         onMarkIntroRequested: function(path) {
             appWindow.playFromLibrary(path)
             markIntroPanel.begin(path, "intro")

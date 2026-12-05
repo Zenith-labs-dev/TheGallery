@@ -11,12 +11,12 @@ import QtQuick.Controls
 
 import org.kde.haruna.settings
 
-// The look of the season folders, on the library's bar: one button that flips between
-// "Labelled" (the gold labels on the folder tabs; the button shows how they are written,
-// "SE 01") and "Plain" (the same folders without labels), and shows which one is on.
-// Only the shows on the list in the settings have labels. How the labels are written
-// (No. / S / SE, two digits) is chosen in Settings → General; this is the same on / off
-// setting as there. Made to go with the per-row slider (RulerSlider): its greys and font.
+// The look of the season folders, on the library's bar: two small boxes joined into one
+// control. Left: the word "Plain". Right: "Labelled", written
+// the way the labels are ("SE 01", "S 01", "No. 01", as set in Settings → General) in their
+// gold. The one in use is lit, the other is dim; a click on either switches straight to it.
+// The labels belong to a preset's look: where no preset is switched on (applies: false) the
+// whole control is greyed out. Made to go with the controls next to it (ColumnsToggle).
 Row {
     id: root
 
@@ -29,73 +29,95 @@ Row {
         return "%1 %2".arg(letters).arg(LibrarySettings.seasonTabLabelTwoDigits ? "01" : "1")
     }
 
-    // without the name in front, where the bar is short of room
+    // (kept for the bar: the control has no name in front any more, so it is the same either way)
     property bool compact: false
+    // false on the page of a show without a preset switched on: nothing to flip there
+    property bool applies: true
 
-    function flip() : void {
-        LibrarySettings.seasonTabLabels = !root.labelled
-        LibrarySettings.save()
+    function choose(labelled: bool) : void {
+        if (root.applies && labelled !== root.labelled) {
+            LibrarySettings.seasonTabLabels = labelled
+            LibrarySettings.save()
+        }
     }
 
-    spacing: root.compact ? 7 : 10
+    // they share the line between them
+    spacing: -1
     height: 24
+    opacity: root.applies ? 1 : 0.3
 
-    Label {
-        visible: !root.compact
+    component Part : Rectangle {
+        id: part
+
+        // this is the look in use
+        required property bool inUse
+        required property string tip
+        readonly property alias hovered: partMouseArea.containsMouse
+
+        signal picked()
+
         anchors.verticalCenter: parent.verticalCenter
-        text: "Folders"
-        color: "#c8c8c8"
-        font.pointSize: 9
+        height: 18
+        // in use: a light, bright box; the other one: dim, a little less so under the mouse
+        color: inUse ? "#f4f4f4" : hovered && root.applies ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
+        border.width: 1
+        border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, inUse ? 1 : 110 / 255)
+        z: inUse ? 1 : 0
+
+        MouseArea {
+            id: partMouseArea
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.ArrowCursor
+            onClicked: part.picked()
+        }
+
+        ToolTip.text: root.applies ? part.tip : "Switch a preset on for this show first"
+        ToolTip.visible: hovered
+        ToolTip.delay: 600
     }
 
-    Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
-        // as wide as the wider of its two texts: it does not jump when flipped
-        width: Math.max(sampleMetrics.width, plainMetrics.width) + 18
-        height: 18
-        // filled while the labels are on, like the part in use of a toggle
-        color: root.labelled ? (flipMouseArea.containsMouse ? "#ffffff" : root.ink)
-                             : flipMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-        border.width: 1
-        border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 185 / 255)
+    // Plain: the word, written like the label next to it
+    Part {
+        id: plainPart
 
-        TextMetrics {
-            id: sampleMetrics
-
-            font: flipLabel.font
-            text: root.sample
-        }
-
-        TextMetrics {
-            id: plainMetrics
-
-            font: flipLabel.font
-            text: "Plain"
-        }
+        width: plainLabel.implicitWidth + 14
+        inUse: !root.labelled
+        tip: "Plain folders"
+        onPicked: root.choose(false)
 
         Label {
-            id: flipLabel
+            id: plainLabel
 
             anchors.centerIn: parent
-            text: root.labelled ? root.sample : "Plain"
-            color: root.labelled ? "#141414" : root.ink
+            text: "Plain"
+            color: plainPart.inUse ? "#141414" : root.ink
+            opacity: plainPart.inUse ? 1 : plainPart.hovered && root.applies ? 0.75 : 0.5
             font.pixelSize: 11
             font.bold: true
         }
+    }
 
-        MouseArea {
-            id: flipMouseArea
+    // Labelled: how the labels read, in their gold
+    Part {
+        id: labelledPart
 
-            anchors.fill: parent
-            anchors.margins: -3
-            hoverEnabled: true
-            cursorShape: Qt.ArrowCursor
-            onClicked: root.flip()
+        width: sampleLabel.implicitWidth + 14
+        inUse: root.labelled
+        tip: "Labelled folders"
+        onPicked: root.choose(true)
+
+        Label {
+            id: sampleLabel
+
+            anchors.centerIn: parent
+            text: root.sample
+            // the gold of the tab labels: its deep end on the lit box (to be read on white), its light end when dim
+            color: labelledPart.inUse ? "#8F5F12" : "#E0B65A"
+            opacity: labelledPart.inUse ? 1 : labelledPart.hovered && root.applies ? 0.75 : 0.5
+            font.pixelSize: 11
+            font.bold: true
         }
-
-        ToolTip.text: root.labelled ? "Folder look: Labelled (%1). Click for Plain.".arg(root.sample)
-                                    : "Folder look: Plain. Click for Labelled (%1).".arg(root.sample)
-        ToolTip.visible: flipMouseArea.containsMouse
-        ToolTip.delay: 600
     }
 }

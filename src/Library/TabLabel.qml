@@ -21,6 +21,14 @@ Item {
     // how wide the tab is, and how much room there is under the tab (the strip of the folder)
     property real tabWidth: 0
     property real roomWidth: tabWidth
+    // "gold" (antique gold foil, for dark folders) or "black" (an elegant near-black pressed
+    // into the folder, for folders that are not dark): the preset in use says which
+    property string tone: "gold"
+    readonly property bool black: tone === "black"
+    // ---- the black ----
+    readonly property color ink: "#1C1C1C"
+    // the faint light edge under the letters, as if they were pressed in
+    readonly property color pressedEdge: Qt.rgba(1, 1, 1, 0.42)
 
     // ---- the gold ----
     readonly property color goldTop: "#E0B65A"
@@ -75,8 +83,20 @@ Item {
         width: fill.implicitWidth
         height: fill.implicitHeight
 
+        // black: a faint light edge just under the letters, then the letters in near-black
+        Letters {
+            visible: root.black
+            y: Math.max(1, Math.round(root.letterSize * 0.06))
+            color: root.pressedEdge
+        }
+        Letters {
+            visible: root.black
+            color: root.ink
+        }
+
         // the thin dark edge around the letters
         Letters {
+            visible: !root.black
             color: root.edge
             style: Text.Outline
             styleColor: root.edge
@@ -97,6 +117,7 @@ Item {
             readonly property real lettersTop: fill.baselineOffset + probe.tightBoundingRect.y * root.letterSize / 100
             readonly property real lettersBottom: fill.baselineOffset
 
+            visible: !root.black
             anchors.fill: fill
             source: fill
             start: Qt.point(0, lettersTop)

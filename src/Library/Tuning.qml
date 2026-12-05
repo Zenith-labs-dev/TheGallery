@@ -122,6 +122,31 @@ QtObject {
         return saved >= 3 && saved <= 12 ? saved : 0
     }
 
+    // How large the season folders on a show's page are: a step from 1 to 12, see
+    // seasonFolderShare. 4 until another is picked: five folders fill the width between the
+    // curtains where these normally are.
+    // The season folders are 4 or 5 in a row, and each of the two layouts has its own size.
+    // Both are kept per show (see LibraryView.seasonLayout), saved here under
+    // "seasonLayout:<the show's folder>" as { columns, size4, size5 }; a show that was
+    // never set has 5 in a row at step 4.
+    readonly property int seasonFolderSteps: 12
+    readonly property int seasonFolderDefault: 4
+    function record(key: string) : var {
+        const saved = root.overrides[key]
+        return saved && typeof saved === "object" ? saved : {}
+    }
+    // (only this key changes in the saved file, like set())
+    function setRecord(key: string, value: var) : void {
+        const values = {}
+        values[key] = value
+        root.overrides = store.saveValues(values)
+    }
+    // The size of a step as a share of the largest size (five folders across with the
+    // curtains pulled all the way back): three steps smaller than the default, eight bigger.
+    function seasonFolderShare(step: int) : real {
+        return step <= 4 ? 0.74 - (4 - step) * 0.10 : 0.74 + (step - 4) * 0.0325
+    }
+
     function setShowsPerRow(count: int) : void {
         if (root.category !== "") {
             root.set("showsPerRow." + root.category, count)
@@ -147,34 +172,36 @@ QtObject {
         return root.overrides[key] !== undefined || root.locked[key] !== undefined
     }
 
+    // Only this value changes in the saved file: everything else in it stays as it is there,
+    // also what another window of the app saved since this one read it. (The whole of what
+    // this window had in memory used to be written, so a window that was open for longer put
+    // back the old "Shows per row" of every category whenever anything was changed in it.)
     function set(key: string, value: real) : void {
-        const changed = Object.assign({}, root.overrides)
-        changed[key] = value
-        root.overrides = changed
-        store.saveOverrides(changed)
+        const values = {}
+        values[key] = value
+        root.overrides = store.saveValues(values)
     }
 
     // back to what the section looked like before anything was changed in the panel
     function resetSection(section: string) : void {
-        const changed = Object.assign({}, root.overrides)
+        const keys = []
         for (const definition of root.definitions) {
             if (definition.section === section) {
-                delete changed[definition.key]
+                keys.push(definition.key)
             }
         }
         if (section === "episodes") {
-            delete changed.episodesPerRow
+            keys.push("episodesPerRow")
         }
         if (section === "grid") {
             // "Shows per row" of every category
-            for (const key of Object.keys(changed)) {
+            for (const key of Object.keys(store.loadOverrides())) {
                 if (key.startsWith("showsPerRow.")) {
-                    delete changed[key]
+                    keys.push(key)
                 }
             }
         }
-        root.overrides = changed
-        store.saveOverrides(changed)
+        root.overrides = store.removeValues(keys)
     }
 
     // The values in use become the defaults in the code (src/Library/tuning-defaults.json).
@@ -184,5 +211,13 @@ QtObject {
         return store.lockIn(all)
     }
 
-    property TuningStore store: TuningStore {}
+    property TuningStore store: TuningStore {
+        // saved by another window of the app: this one shows the same
+        onOverridesChanged: {
+            const saved = root.store.loadOverrides()
+            if (JSON.stringify(saved) !== JSON.stringify(root.overrides)) {
+                root.overrides = saved
+            }
+        }
+    }
 }

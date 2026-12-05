@@ -200,22 +200,6 @@ SettingsBasePage {
             }
         }
 
-        // only these shows have labels on the tabs of their season folders
-        Label {
-            text: "Tab labels on"
-            Layout.alignment: Qt.AlignRight
-        }
-
-        TextField {
-            text: LibrarySettings.seasonTabLabelShows.join(", ")
-            placeholderText: "Show names, separated by commas"
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 16
-            onEditingFinished: {
-                LibrarySettings.seasonTabLabelShows = text.split(",").map(name => name.trim()).filter(name => name !== "")
-                LibrarySettings.save()
-            }
-        }
-
         // icon presets: the name put into the packs made with "Save as preset"
         Label {
             text: "Preset creator name"

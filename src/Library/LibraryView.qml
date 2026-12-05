@@ -24,6 +24,75 @@ Item {
 
     // the show whose page is open, null when on the home screen
     property var currentTitle: null
+    // "Elegance", the page of all icon presets, is open (from its tile on the home screen, or
+    // from the Elegance button of the top bar, which is there on every page and in the player)
+    property bool eleganceOpen: false
+    // where it was opened from, to go back to: { category, genre, title, season }
+    property var eleganceReturn: null
+    // The arrows on the curtains of a show's page go to the show before and after it in its
+    // category, in the order of the category's page. They take the place of the open show:
+    // Back goes up to the category from there, as from any show.
+    readonly property var arrowShows: currentCategory !== null && showPageShown
+        ? sortedTitles(currentCategory).filter(title => !title.genre && !title.isMovie && !title.collection)
+        : []
+    readonly property int arrowIndex: currentTitle !== null ? arrowShows.findIndex(title => title.path === currentTitle.path) : -1
+    readonly property var previousShow: arrowIndex > 0 ? arrowShows[arrowIndex - 1] : null
+    readonly property var nextShow: arrowIndex >= 0 && arrowIndex < arrowShows.length - 1 ? arrowShows[arrowIndex + 1] : null
+
+    // Where the user dragged the arrows: { left: { x, y }, right: { x, y } }, null where they
+    // are by themselves (the top outer corners of the curtains). x: how far the arrow's middle
+    // is from its own edge of the window, as a share of the curtain's width; y: how far down
+    // it is under the bar, as a share of the height under the bar. So they keep their place on
+    // the curtains whatever size the window is.
+    property var arrowSpots: null
+    // the arrows are being moved: dragged about, with "Done" (or Esc) to finish
+    property bool arrowsMoving: false
+
+    function loadArrowSpots() : void {
+        let spots = null
+        try {
+            const saved = spotSettings.showArrows !== "" ? JSON.parse(spotSettings.showArrows) : null
+            const fine = spot => spot && Number.isFinite(spot.x) && Number.isFinite(spot.y)
+            if (saved && fine(saved.left) && fine(saved.right)) {
+                spots = {left: {x: saved.left.x, y: saved.left.y}, right: {x: saved.right.x, y: saved.right.y}}
+            }
+        } catch (error) {
+        }
+        root.arrowSpots = spots
+    }
+
+    function saveArrowSpots() : void {
+        spotSettings.showArrows = root.arrowSpots ? JSON.stringify(root.arrowSpots) : ""
+        spotSettings.sync()
+    }
+
+    function resetArrowSpots() : void {
+        root.arrowSpots = null
+        root.saveArrowSpots()
+    }
+
+    onShowPageShownChanged: {
+        if (!root.showPageShown) {
+            root.arrowsMoving = false
+        }
+    }
+
+    // to the main page of a show next to the open one
+    function arrowTo(title: var) : void {
+        if (!title || !root.currentTitle || !root.navigationAllowed()) {
+            return
+        }
+        root.currentTitle = title
+        root.currentSeasonIndex = -1
+    }
+    // ... and whether that was the player
+    property bool eleganceFromPlayer: false
+    // The Elegance button of the top bar: its gap after the Plain / SE 01 control (about two
+    // inches), and where it is on the first page (the player's bar puts its own there too)
+    readonly property real eleganceGap: 190
+    property real eleganceHomeX: 371
+    // the library's first page
+    readonly property bool homeShown: currentTitle === null && currentCategory === null && !eleganceOpen
     readonly property string currentTitleName: currentTitle ? currentTitle.name : ""
     // path of the category (library folder) whose grid is open, empty when on the home screen
     property string currentCategoryPath: ""
@@ -38,8 +107,17 @@ Item {
 
     // ---- The spots of a show's season tiles: they fill them in order and can be dragged around ----
     // spots across and rows down on a page (a show with more seasons gets more rows, the page scrolls)
-    readonly property int loneSpotColumns: 4
+    // (4 or 5 across, picked with the "4 | 5" toggle on the show's page)
+    readonly property int loneSpotColumns: seasonLayout.columns
     readonly property int loneSpotRows: 4
+    // the least room between two folders next to each other, and between the text under a
+    // row and the folders of the row below (their gold tab labels are at their very top)
+    readonly property real loneSpotMinGapX: 12
+    readonly property real loneSpotRowGap: 16
+    // To make room for larger folders the curtains are pulled back towards the edges of the
+    // window: by up to about 2 inches each, and never so far that less than this is left of one.
+    readonly property real curtainPullLimit: 192
+    readonly property real curtainLeast: 24
     // How far the outer spots stay away from the edges of the open backdrop: from the inner edge of
     // the curtains at the sides, from the top and from the bottom of the page. In logical pixels
     // (48 ≈ half an inch). The spots in between are spread evenly, so all the gaps are equal.
@@ -141,6 +219,8 @@ Item {
     signal playRequested(string path)
     // the gear on the home screen was clicked
     signal settingsRequested()
+    // Back on the Elegance page, when it was opened from the player
+    signal backToPlayerRequested()
 
     // The categories on the home screen: true for the wide cards with a mosaic of posters,
     // false for the folders' own icons from the file manager (CategoryTile.qml), which are
@@ -317,7 +397,103 @@ Item {
     }
 
     // episodes of a season → season folders → category grid → home screen
+    // The show, movie or collection in path, null if it is not in the library.
+    function findTitle(path: string) : var {
+        let found = null
+        const search = titles => {
+            for (const title of titles) {
+                if (title.genre) {
+                    search(title.titles)
+                } else if (title.path === path) {
+                    found = title
+                }
+            }
+        }
+        for (const category of library.categories) {
+            search(category.titles)
+        }
+        return found
+    }
+
+    // Opens the page the episode at url is on: its season (or its show, if that has no season
+    // folders), whatever was open before. Nothing changes for a file that is no episode of the
+    // library (a movie's page is the one it was played from). For Back in the player.
+    function openParentOf(url: string) : void {
+        const path = url.startsWith("file://") ? decodeURIComponent(url.substring(7)) : url
+        if (path === "") {
+            return
+        }
+        const holds = title => !title.genre && !title.isMovie && !title.collection && title.seasons
+                               && title.seasons.some(season => season.episodes.some(episode => episode.path === path))
+        for (const category of library.categories) {
+            const show = category.titles.find(holds)
+            if (!show) {
+                continue
+            }
+            root.eleganceReturn = null
+            root.eleganceFromPlayer = false
+            root.eleganceOpen = false
+            root.currentGenrePath = ""
+            root.currentCategoryPath = category.path
+            const season = show.seasons.findIndex(season => season.episodes.some(episode => episode.path === path))
+            if (!root.currentTitle || root.currentTitle.path !== show.path) {
+                root.currentTitle = show
+            }
+            // (a show without season folders lists its episodes on its own page)
+            root.currentSeasonIndex = root.hasSeasonFolders(show) ? season : -1
+            return
+        }
+    }
+
+    // Opens the Elegance page over whatever is open; the button again returns there, Back goes to the first page.
+    function openElegance(fromPlayer: bool) : void {
+        if (root.eleganceOpen) {
+            return
+        }
+        root.eleganceReturn = {
+            category: root.currentCategoryPath,
+            genre: root.currentGenrePath,
+            title: root.currentTitle ? root.currentTitle.path : "",
+            season: root.currentSeasonIndex,
+        }
+        root.eleganceFromPlayer = fromPlayer
+        root.currentTitle = null
+        root.currentGenrePath = ""
+        root.currentCategoryPath = ""
+        root.eleganceOpen = true
+    }
+
+    function closeElegance() : void {
+        const spot = root.eleganceReturn
+        const fromPlayer = root.eleganceFromPlayer
+        root.eleganceReturn = null
+        root.eleganceFromPlayer = false
+        root.eleganceOpen = false
+        if (spot) {
+            root.currentCategoryPath = spot.category
+            root.currentGenrePath = spot.genre
+            const title = spot.title !== "" ? root.findTitle(spot.title) : null
+            // (changing the title goes to its season folders, the season comes after it)
+            root.currentTitle = title
+            if (title !== null && spot.season >= 0 && spot.season < title.seasons.length) {
+                root.currentSeasonIndex = spot.season
+            }
+        }
+        if (fromPlayer) {
+            root.backToPlayerRequested()
+        }
+    }
+
     function goBack() : void {
+        // Always up one level, however one got here: a season → its show, a show → its
+        // category, a category → the first page.
+        if (root.eleganceOpen) {
+            // Elegance is on the first page, wherever it was opened from
+            root.eleganceReturn = null
+            root.eleganceFromPlayer = false
+            root.eleganceOpen = false
+            return
+        }
         if (root.multiSeason && root.currentSeasonIndex >= 0) {
             root.currentSeasonIndex = -1
         } else if (root.currentTitle !== null) {
@@ -394,7 +570,41 @@ Item {
             aliases: [posters.cleanName(title.name), posters.matchInfo(title.path).matchedName ?? ""].filter(name => name !== ""),
             showIcon: root.posterOf(title),
             seasons: seasons,
+            // how the show's season folders are laid out now: goes into the pack
+            layout: {perRow: root.seasonLayout.columns, folderSize: root.seasonLayout.size},
+            // the colour of its tab labels now: what "Save as preset" starts with
+            labelColor: PresetStore.labelColorFor(title.path),
         }
+    }
+
+    // How the season folders of the open show are laid out: { columns (4 or 5), size (the
+    // step of "Folder size" for that many in a row), key }. Kept per show. A show that uses
+    // a preset which brings a layout opens in that one, and what is changed while the preset
+    // is on is kept apart (under key), so switching the preset off shows what the show had
+    // before. A show that was never set: 5 in a row.
+    readonly property var seasonLayout: {
+        const title = root.currentTitle
+        if (!title || root.presetRevision < 0) {
+            return {columns: 5, size: Tuning.seasonFolderDefault, key: ""}
+        }
+        const preset = PresetStore.layoutFor(title.path)
+        const key = "seasonLayout:" + title.path + (preset.pack ? "#" + preset.pack : "")
+        const saved = Tuning.record(key)
+        const columns = saved.columns === 4 || saved.columns === 5 ? saved.columns : (preset.columns ?? 5)
+        let size = saved["size" + columns]
+        if (!(size >= 1 && size <= Tuning.seasonFolderSteps)) {
+            size = preset.columns === columns && preset.size >= 1 ? preset.size : Tuning.seasonFolderDefault
+        }
+        return {columns: columns, size: size, key: key}
+    }
+
+    function setSeasonLayout(what: string, value: int) : void {
+        if (root.seasonLayout.key === "") {
+            return
+        }
+        const changed = Object.assign({}, Tuning.record(root.seasonLayout.key))
+        changed[what] = value
+        Tuning.setRecord(root.seasonLayout.key, changed)
     }
 
     // what the user's own preset of the show is called (their newest one), empty if they made none
@@ -408,21 +618,19 @@ Item {
     // a show's page (not a movie, a collection or a genre): where its preset controls are
     readonly property bool showPageShown: currentTitle !== null && !moviesShown && !collectionShown && currentTitle.isMovie !== true
 
-    // Only the shows on the list in the settings (SeasonTabLabelShows, "Bleach" to begin with)
-    // have labels on the tabs of their season folders; the name is compared without case,
-    // punctuation, years and tags.
+    // The labels on the tabs of the season folders are part of a preset's look: a show has
+    // them only while a preset is switched on for it and the look is "Labelled" (the Folders
+    // button). No preset, or the "Plain" look: no labels.
     function hasTabLabels(title: var) : bool {
-        return LibrarySettings.seasonTabLabels && root.onTabLabelList(title)
+        return LibrarySettings.seasonTabLabels && root.presetOn(title)
     }
 
-    // the show is one of those that can have labels: its page has the Labelled / Plain button
-    function onTabLabelList(title: var) : bool {
-        if (!title) {
+    // a preset is switched on for the show: its page has the Labelled / Plain button
+    function presetOn(title: var) : bool {
+        if (!title || root.presetRevision < 0) {
             return false
         }
-        const plain = name => posters.cleanName(name).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
-        const wanted = plain(title.name)
-        return wanted !== "" && LibrarySettings.seasonTabLabelShows.some(show => plain(show) === wanted)
+        return PresetStore.stateFor(title.path, title.name).on === true
     }
 
     // What is written on the tab of a season's folder: "No. 3" (or "S 3", "SE 3", as set) for a numbered season,
@@ -670,12 +878,14 @@ Item {
             Layout.fillWidth: true
 
             RowLayout {
+                id: toolRow
+
                 anchors.fill: parent
 
                 ToolButton {
                     text: KI18n.i18nc("@action:button go back one level in the library", "Back")
                     icon.name: "go-previous"
-                    visible: root.currentTitle !== null || root.currentCategory !== null
+                    visible: root.currentTitle !== null || root.currentCategory !== null || root.eleganceOpen
                     display: libraryToolBar.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                     // A single click. The short lock makes a fast double-click go back exactly one level.
                     onClicked: {
@@ -686,7 +896,7 @@ Item {
                 }
 
                 Kirigami.Heading {
-                    text: root.currentTitle
+                    text: root.eleganceOpen ? "Elegance" : root.currentTitle
                           ? (root.multiSeason && root.currentSeasonIndex >= 0
                              ? "%1  —  %2".arg(root.currentTitleName).arg(root.currentTitle.seasons[root.currentSeasonIndex].name)
                              : root.currentTitleName)
@@ -699,10 +909,13 @@ Item {
                     level: 2
                     elide: Text.ElideRight
                     leftPadding: Kirigami.Units.largeSpacing
+                    // (in a very narrow window a show's page has no room for its name: only "…" was
+                    // left of it, and the bar's controls need that room)
+                    visible: !(libraryToolBar.narrow && root.showPageShown && root.seasonFoldersShown)
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 2
                     // the controls come right after the title, what is left of the bar is after them
                     // (in a very narrow window it is cut short, the controls come first)
-                    Layout.maximumWidth: showsPerRowBox.visible || episodesPerRowBox.visible
+                    Layout.maximumWidth: showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible
                                          ? root.width * (libraryToolBar.narrow ? (root.showPageShown ? 0.07 : 0.15) : 0.6)
                                          : root.width * 0.4
                 }
@@ -718,8 +931,36 @@ Item {
                     compact: libraryToolBar.narrow
                     // it is the title that gives way when the bar is short of room
                     Layout.minimumWidth: implicitWidth
-                    visible: root.seasonFoldersShown || root.collectionShown || (root.currentTitle === null && root.currentCategory !== null)
+                    visible: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null)
                     Layout.leftMargin: Kirigami.Units.largeSpacing
+                }
+
+                // on a show's page with season folders: how large the folders are (always five in
+                // a row), right = larger; one setting for all shows
+                PerRowBox {
+                    id: folderSizeBox
+
+                    text: "Folder size"
+                    from: 1
+                    to: Tuning.seasonFolderSteps
+                    value: root.seasonLayout.size
+                    onChosen: count => root.setSeasonLayout("size" + root.seasonLayout.columns, count)
+                    compact: libraryToolBar.narrow
+                    Layout.minimumWidth: implicitWidth
+                    visible: root.seasonFoldersShown
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                }
+
+                // season folders per row: 4 or 5, each layout with its own folder size and spots
+                ColumnsToggle {
+                    value: root.seasonLayout.columns
+                    onChosen: count => root.setSeasonLayout("columns", count)
+                    compact: libraryToolBar.width < Kirigami.Units.gridUnit * 64
+                    visible: root.seasonFoldersShown
+                    Layout.minimumWidth: implicitWidth
+                    Layout.leftMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing
+                    // level with the slider's ruler: its number is below that
+                    Layout.bottomMargin: 12
                 }
 
                 // the same on the pages with episodes; one setting for all of them
@@ -739,21 +980,90 @@ Item {
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                 }
 
-                // The look of the season folders: one button that flips between Labelled ("SE 01") and Plain.
+                // The look of the season folders: two joined boxes, Plain and Labelled ("SE 01").
                 TabLabelBox {
                     id: tabLabelBox
 
-                    // on the library's first page, and on the page of a show that has labels
-                    visible: (root.currentTitle === null && root.currentCategory === null)
-                             || (root.showPageShown && !episodesPerRowBox.visible && root.onTabLabelList(root.currentTitle))
+                    // on the library's first page, and on a show's page: greyed out there
+                    // unless a preset is switched on for the show (the labels come with a preset)
+                    visible: root.homeShown || (root.showPageShown && !episodesPerRowBox.visible)
+                    applies: root.homeShown || root.presetOn(root.currentTitle)
                     compact: libraryToolBar.width < Kirigami.Units.gridUnit * (root.showPageShown ? 64 : 40)
                     Layout.minimumWidth: implicitWidth
                     Layout.leftMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing * 2
                     // level with the slider's ruler: its number is below that
-                    Layout.bottomMargin: showsPerRowBox.visible ? 12 : 0
+                    Layout.bottomMargin: showsPerRowBox.visible || folderSizeBox.visible ? 12 : 0
+                }
+
+                // (where the Elegance button would start with no gap before it; and, never seen, the
+                // button with its word, to know how wide that is)
+                Item {
+                    id: eleganceAnchor
+
+                    implicitWidth: 0
+                    implicitHeight: 1
+
+                    EleganceButton {
+                        id: eleganceMeasure
+
+                        visible: false
+                    }
+                }
+
+                // Straight to the Elegance page, from every page; shown as selected there, and
+                // clicked again (or Back) it returns to where you were. It comes after the
+                // Plain / SE 01 control, about two inches from it; on the pages without that
+                // control it takes the spot it has on the first page, so it does not jump around.
+                // Where the bar is short of room the gap gives way first, then the word (just
+                // the diamond is left), so that it is never pushed out of the window.
+                EleganceButton {
+                    id: eleganceButton
+
+                    readonly property real least: Kirigami.Units.largeSpacing
+                    // what the things on the right of the bar need
+                    readonly property real rightWidth: {
+                        let total = 0
+                        let after = false
+                        for (const item of toolRow.children) {
+                            if (after && item.visible) {
+                                const preferred = item.Layout.preferredWidth > 0 ? item.Layout.preferredWidth : item.implicitWidth
+                                total += preferred + item.Layout.leftMargin + item.Layout.rightMargin + toolRow.spacing
+                            }
+                            after = after || item === eleganceSpacer
+                        }
+                        return total
+                    }
+                    // the room between the controls on the left and the things on the right
+                    readonly property real room: toolRow.width - eleganceAnchor.x - rightWidth - toolRow.spacing * 2
+                    // the gap that is wanted
+                    readonly property real wanted: tabLabelBox.visible
+                        ? root.eleganceGap - toolRow.spacing * 2
+                        : root.eleganceHomeX - eleganceAnchor.x - toolRow.spacing
+
+                    selected: root.eleganceOpen
+                    compact: room < eleganceMeasure.implicitWidth + least
+                    Layout.leftMargin: Math.max(Math.min(wanted, room - implicitWidth), compact ? 0 : least)
+                    Layout.bottomMargin: showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible ? 12 : 0
+                    onXChanged: {
+                        if (root.homeShown) {
+                            root.eleganceHomeX = x
+                        }
+                    }
+                    onClicked: {
+                        if (!root.navigationAllowed()) {
+                            return
+                        }
+                        if (root.eleganceOpen) {
+                            root.closeElegance()
+                        } else {
+                            root.openElegance(false)
+                        }
+                    }
                 }
 
                 Item {
+                    id: eleganceSpacer
+
                     Layout.fillWidth: true
                 }
 
@@ -771,7 +1081,7 @@ Item {
                     onEquipRequested: (packId, packLabel) => presetEquipDialog.openFor(root.currentTitle.name, root.currentTitle.path, packId, packLabel)
                     Layout.minimumWidth: implicitWidth
                     Layout.rightMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing
-                    Layout.bottomMargin: showsPerRowBox.visible || episodesPerRowBox.visible ? 12 : 0
+                    Layout.bottomMargin: showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible ? 12 : 0
                 }
 
                 Label {
@@ -792,7 +1102,7 @@ Item {
                     text: "Add preset…"
                     icon.name: "document-import"
                     display: libraryToolBar.width < Kirigami.Units.gridUnit * 52 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-                    visible: root.currentTitle === null && root.currentCategory === null
+                    visible: root.homeShown
                     onClicked: presetDialogs.pickFile()
 
                     ToolTip.text: "Add an icon preset (.zip)"
@@ -804,7 +1114,7 @@ Item {
                     text: "Browse presets"
                     icon.name: "get-hot-new-stuff"
                     display: libraryToolBar.width < Kirigami.Units.gridUnit * 52 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-                    visible: root.currentTitle === null && root.currentCategory === null
+                    visible: root.homeShown
                     onClicked: presetBrowser.open()
 
                     ToolTip.text: "Browse community presets"
@@ -817,7 +1127,7 @@ Item {
                     icon.name: "view-refresh"
                     // just the icon in a very narrow window, so that the bar still fits
                     display: libraryToolBar.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-                    visible: root.currentTitle === null && root.currentCategory === null
+                    visible: root.homeShown
                     enabled: !library.scanning
                     onClicked: library.refresh()
                 }
@@ -827,7 +1137,7 @@ Item {
                     icon.name: "folder-add"
                     // just the icon in a very narrow window, so that the bar still fits
                     display: libraryToolBar.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-                    visible: root.currentTitle === null && root.currentCategory === null
+                    visible: root.homeShown
                     onClicked: folderDialog.open()
                 }
 
@@ -835,7 +1145,7 @@ Item {
                 Item {
                     id: settingsButton
 
-                    visible: root.currentTitle === null && root.currentCategory === null
+                    visible: root.homeShown
                     implicitWidth: Tuning.values.gearSize + Kirigami.Units.largeSpacing * 2
                     implicitHeight: implicitWidth
 
@@ -897,7 +1207,7 @@ Item {
         ScrollView {
             id: homeView
 
-            visible: root.currentTitle === null && root.currentCategory === null
+            visible: root.homeShown
             contentWidth: availableWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -906,88 +1216,211 @@ Item {
                 width: homeView.availableWidth
                 height: Math.max(categoriesFlow.height + Kirigami.Units.gridUnit * 2, homeView.availableHeight)
 
-                Flow {
+                // The four main categories as a 2 x 2 grid of big cards between the curtains (Anime
+                // and Cartoons above, Live Action and Movies below: the library folders of those
+                // names), any other category in a row of smaller cards under it, and under that,
+                // small and quiet, the "Elegance" tile.
+                Column {
                     id: categoriesFlow
 
-                    readonly property int maxWidth: homeView.availableWidth - Kirigami.Units.gridUnit * 2
+                    readonly property var mainNames: ["anime", "cartoons", "liveaction", "movies"]
+                    // (a name without case, spaces and punctuation)
+                    function plainName(name: string) : string {
+                        return name.toLowerCase().replace(/[^a-z0-9]/g, "")
+                    }
                     // categories that have something in them
-                    readonly property int tileCount: library.categories.filter(category => category.titles.length > 0).length
-                    // all tiles side by side when the window allows it
-                    readonly property int tileWidth: root.categoryCards
-                        // wide cards (16:9)
-                        ? Math.max(Kirigami.Units.gridUnit * 8,
-                                   Math.min(Tuning.values.homeTileSize * 1.4,
-                                            (maxWidth - spacing * (tileCount - 1)) / Math.max(tileCount, 1),
-                                            (homeView.availableHeight - Kirigami.Units.gridUnit * 4) * 16 / 9))
-                        : Math.max(Math.min(Kirigami.Units.gridUnit * 10, Tuning.values.homeTileSize),
-                                   Math.min(Tuning.values.homeTileSize,
-                                            (maxWidth - spacing * (tileCount - 1)) / Math.max(tileCount, 1),
-                                            (homeView.availableHeight - Kirigami.Units.gridUnit * 6) / 1.5))
+                    readonly property var filled: library.categories.filter(category => category.titles.length > 0)
+                    // the four of the grid, in its order (those that are there)
+                    readonly property var mainOnes: {
+                        const found = []
+                        for (const wanted of mainNames) {
+                            const category = filled.find(entry => plainName(entry.name) === wanted && !found.includes(entry))
+                            if (category) {
+                                found.push(category)
+                            }
+                        }
+                        return found
+                    }
+                    readonly property var others: filled.filter(category => !mainOnes.includes(category))
+                    readonly property int columns: Math.min(2, Math.max(1, mainOnes.length))
+                    readonly property int rows: Math.ceil(mainOnes.length / 2)
+
+                    // between the curtains
+                    readonly property real maxWidth: Math.max(Kirigami.Units.gridUnit * 10,
+                                                              homeView.availableWidth - backdrop.sideWidth * 2 - Kirigami.Units.gridUnit * 2)
+                    readonly property real gap: Tuning.values.homeTileGap
+                    // the small cards under the grid: a part of a big one's size
+                    readonly property real smallShare: 0.42
+                    readonly property int belowRows: others.length > 0 ? 2 : 1
+                    // The big cards (16:9), all the same size: as big as the width between the
+                    // curtains allows, and the height, so that the grid and what is under it are
+                    // seen at once (in a small window they stay readable and the page scrolls).
+                    readonly property int tileWidth: {
+                        const byWidth = (maxWidth - gap * (columns - 1)) / columns
+                        const room = homeView.availableHeight - Kirigami.Units.gridUnit * 2 - gap * (rows - 1 + belowRows)
+                        const byHeight = room / (rows + belowRows * smallShare) * 16 / 9
+                        return Math.round(Math.max(Kirigami.Units.gridUnit * 7, Math.min(byWidth, byHeight)))
+                    }
+                    readonly property int smallWidth: Math.round(Math.max(Kirigami.Units.gridUnit * 6, tileWidth * smallShare))
 
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: Tuning.values.homeTopOffset
-                    // exactly as wide as a row of tiles, so that they are centered
-                    width: Math.min(maxWidth, Math.max(tileWidth, tileCount * tileWidth + (tileCount - 1) * spacing))
-                    spacing: Tuning.values.homeTileGap
+                    spacing: gap
 
-                    Repeater {
-                        model: library.categories
+                    component CategoryEntry : Item {
+                        id: categoryItem
 
-                        Item {
-                            id: categoryItem
+                        required property var modelData
+                        property int tileWidth: categoriesFlow.tileWidth
 
-                            required property var modelData
-
-                            function open() : void {
-                                if (root.navigationAllowed()) {
-                                    root.currentGenrePath = ""
-                                    root.currentCategoryPath = modelData.path
-                                }
-                            }
-
-                            visible: modelData.titles.length > 0
-                            width: categoriesFlow.tileWidth
-                            height: root.categoryCards ? categoryCard.height : (folderTile.item ? folderTile.item.height : 0)
-
-                            CategoryCard {
-                                id: categoryCard
-
-                                visible: root.categoryCards
-                                name: categoryItem.modelData.name
-                                countText: {
-                                    if (categoryItem.modelData.movies) {
-                                        const count = root.moviesOf(categoryItem.modelData).length
-                                        return count === 1 ? "1 movie" : "%1 movies".arg(count)
-                                    }
-                                    const count = categoryItem.modelData.titles.length
-                                    return count === 1 ? "1 show" : "%1 shows".arg(count)
-                                }
-                                // the category's posters in the order of its shows: the same every time
-                                posterUrls: {
-                                    posters.revision
-                                    return root.categoryCards ? root.collagePosters(categoryItem.modelData, 21) : []
-                                }
-                                cardWidth: categoriesFlow.tileWidth
-                                onActivated: categoryItem.open()
-                            }
-
-                            // the earlier look: the folder's own icon (set in the file manager)
-                            Loader {
-                                id: folderTile
-
-                                active: !root.categoryCards
-                                sourceComponent: CategoryTile {
-                                    name: categoryItem.modelData.name
-                                    icon: categoryItem.modelData.icon ?? ""
-                                    posterUrls: {
-                                        posters.revision
-                                        return root.collagePosters(categoryItem.modelData)
-                                    }
-                                    tileWidth: categoriesFlow.tileWidth
-                                    onActivated: categoryItem.open()
-                                }
+                        function open() : void {
+                            if (root.navigationAllowed()) {
+                                root.currentGenrePath = ""
+                                root.currentCategoryPath = modelData.path
                             }
                         }
+
+                        width: tileWidth
+                        height: root.categoryCards ? categoryCard.height : (folderTile.item ? folderTile.item.height : 0)
+
+                        CategoryCard {
+                            id: categoryCard
+
+                            visible: root.categoryCards
+                            name: categoryItem.modelData.name
+                            countText: {
+                                if (categoryItem.modelData.movies) {
+                                    const count = root.moviesOf(categoryItem.modelData).length
+                                    return count === 1 ? "1 movie" : "%1 movies".arg(count)
+                                }
+                                const count = categoryItem.modelData.titles.length
+                                return count === 1 ? "1 show" : "%1 shows".arg(count)
+                            }
+                            // the category's posters in the order of its shows: the same every time
+                            posterUrls: {
+                                posters.revision
+                                return root.categoryCards ? root.collagePosters(categoryItem.modelData, 21) : []
+                            }
+                            cardWidth: categoryItem.tileWidth
+                            onActivated: categoryItem.open()
+                        }
+
+                        // the earlier look: the folder's own icon (set in the file manager)
+                        Loader {
+                            id: folderTile
+
+                            active: !root.categoryCards
+                            sourceComponent: CategoryTile {
+                                name: categoryItem.modelData.name
+                                icon: categoryItem.modelData.icon ?? ""
+                                posterUrls: {
+                                    posters.revision
+                                    return root.collagePosters(categoryItem.modelData)
+                                }
+                                tileWidth: categoryItem.tileWidth
+                                onActivated: categoryItem.open()
+                            }
+                        }
+                    }
+
+                    // the 2 x 2 grid
+                    Grid {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        columns: categoriesFlow.columns
+                        spacing: categoriesFlow.gap
+                        visible: categoriesFlow.mainOnes.length > 0
+
+                        Repeater {
+                            model: categoriesFlow.mainOnes
+
+                            CategoryEntry {}
+                        }
+                    }
+
+                    // any other category: a row of smaller cards
+                    Flow {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(categoriesFlow.maxWidth,
+                                        categoriesFlow.others.length * (categoriesFlow.smallWidth + spacing) - spacing)
+                        spacing: categoriesFlow.gap
+                        visible: categoriesFlow.others.length > 0
+
+                        Repeater {
+                            model: categoriesFlow.others
+
+                            CategoryEntry {
+                                tileWidth: categoriesFlow.smallWidth
+                            }
+                        }
+                    }
+
+                    // "Elegance": the home of all the icon presets. Not one of the categories: a
+                    // smaller tile under them (the top bar's button goes there from everywhere).
+                    CategoryCard {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        name: "Elegance"
+                        accent: "#E0B65A"
+                        countText: eleganceTile.count === 1 ? "1 preset" : "%1 presets".arg(eleganceTile.count)
+                        posterUrls: eleganceTile.pictures
+                        cardWidth: categoriesFlow.smallWidth
+                        onActivated: {
+                            if (root.navigationAllowed()) {
+                                root.openElegance(false)
+                            }
+                        }
+
+                        QtObject {
+                            id: eleganceTile
+
+                            // (read again whenever a preset is added)
+                            readonly property var groups: root.presetRevision < 0 ? [] : PresetStore.overview(library.categories)
+                            readonly property int count: groups.reduce((sum, group) => sum + group.packs.length, 0)
+                            // the pictures of the newest pack of each show
+                            readonly property var pictures: {
+                                const urls = []
+                                for (const group of groups) {
+                                    if (group.packs.length > 0) {
+                                        for (const url of group.packs[0].previews) {
+                                            urls.push(url)
+                                        }
+                                    }
+                                }
+                                return urls
+                            }
+
+                            // packs put into the presets folder since the last time are added (the folder is only read)
+                            Component.onCompleted: Qt.callLater(PresetStore.syncFolder)
+                        }
+                    }
+                }
+            }
+        }
+
+        // "Elegance": all the icon presets
+        ElegancePage {
+            id: elegancePage
+
+            visible: root.eleganceOpen
+            categories: library.categories
+            sideMargin: backdrop.sideWidth
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            onAddRequested: presetDialogs.pickFile()
+            onBrowseRequested: presetBrowser.open()
+            onShowRequested: (categoryPath, showPath) => {
+                if (!root.navigationAllowed()) {
+                    return
+                }
+                for (const category of library.categories) {
+                    const title = category.path === categoryPath ? category.titles.find(title => title.path === showPath) : undefined
+                    if (title) {
+                        root.eleganceReturn = null
+                        root.eleganceFromPlayer = false
+                        root.eleganceOpen = false
+                        root.currentGenrePath = ""
+                        root.currentCategoryPath = categoryPath
+                        root.currentTitle = title
+                        return
                     }
                 }
             }
@@ -1182,14 +1615,45 @@ Item {
             Item {
                 id: seasonsGrid
 
-                readonly property var seasons: root.seasonFoldersShown ? root.currentTitle.seasons : []
-                readonly property real innerWidth: seasonFoldersView.availableWidth - Tuning.values.gridSideMargin * 2
-                // follows "Shows per row" like the posters of the category grid
-                readonly property int tileWidth: Tuning.showsPerRow > 0
-                    ? Math.max(40, Math.floor((innerWidth - (Tuning.showsPerRow - 1) * Tuning.values.gridGapX) / Tuning.showsPerRow))
-                    : Kirigami.Units.gridUnit * 11
-                // height of a season tile, set by the first one
-                property real tileHeight: 0
+                readonly property var seasons: root.seasonFoldersShown && root.currentTitle ? root.currentTitle.seasons : []
+                // the name and the number of episodes under a folder
+                readonly property real textHeight: Tuning.values.gridTitleGap + nameMetrics.height + countMetrics.height
+                // How large the folders are is picked with "Folder size" (Tuning.seasonFolderSize),
+                // as a share of the largest size: the columns of a page next to each other with
+                // their gap, the distance to the curtains at both sides, and the curtains pulled
+                // back as far as they go. The curtains are only pulled back as far as the
+                // folders need it. The rows are under each other; what doesn't fit scrolls.
+                readonly property real curtainNormal: backdrop.style === "theater" ? backdrop.curtainWidth : 0
+                readonly property real curtainSmallest: Math.min(curtainNormal, Math.max(root.curtainLeast, curtainNormal - root.curtainPullLimit))
+                // what the columns need besides the folders themselves
+                readonly property real besides: root.loneSpotEdgeInset * 2 + (root.loneSpotColumns - 1) * root.loneSpotMinGapX
+                readonly property real largestWidth: (root.width - curtainSmallest * 2 - besides) / root.loneSpotColumns
+                readonly property int tileWidth: Math.max(28, Math.floor(largestWidth * Tuning.seasonFolderShare(root.seasonLayout.size)))
+                readonly property real curtainShown: Math.max(curtainSmallest, Math.min(curtainNormal,
+                    Math.floor((root.width - root.loneSpotColumns * tileWidth - besides) / 2)))
+                // the room between the rows grows and shrinks with the folders
+                readonly property real rowGap: Math.max(root.loneSpotRowGap, Math.round(tileWidth * 0.14))
+
+                Binding {
+                    target: backdrop
+                    property: "pullBack"
+                    value: root.seasonFoldersShown ? seasonsGrid.curtainNormal - seasonsGrid.curtainShown : 0
+                }
+                // height of a season tile (a folder is as high as it is wide)
+                readonly property real tileHeight: tileWidth + textHeight
+
+                FontMetrics {
+                    id: nameMetrics
+
+                    font.pointSize: Tuning.values.gridTitleSize
+                    font.bold: true
+                }
+
+                FontMetrics {
+                    id: countMetrics
+
+                    font: Kirigami.Theme.smallFont
+                }
 
                 // the spot of each season (spots are numbered row by row from the top left)
                 readonly property var spots: root.seasonFoldersShown ? tileSpots.spotsFor(root.currentTitle) : []
@@ -1200,8 +1664,8 @@ Item {
                 // The open backdrop, in the coordinates of this page: between the inner edges of the
                 // curtains (the whole width for a backdrop without curtains), from the top of the
                 // page to its bottom. Follows the window, the backdrop is drawn to its size.
-                readonly property real stageLeft: backdrop.sideWidth
-                readonly property real stageRight: Math.max(stageLeft, root.width - backdrop.sideWidth)
+                readonly property real stageLeft: curtainShown
+                readonly property real stageRight: Math.max(stageLeft, root.width - curtainShown)
                 readonly property real stageTop: 0
                 // (the height of the page, not asked from the scroll view: its size follows this item's)
                 readonly property real stageBottom: Math.max(0, root.height - libraryToolBar.height)
@@ -1211,14 +1675,16 @@ Item {
                 readonly property real lastX: Math.max(firstX, stageRight - root.loneSpotEdgeInset - tileWidth)
                 // Top and bottom: when the rows don't fit under each other with that distance, it
                 // gives way (down to a few pixels) before the rows start to overlap.
-                readonly property real edgeY: Math.min(root.loneSpotEdgeInset, Math.max(Kirigami.Units.smallSpacing,
-                    (stageBottom - stageTop - root.loneSpotRows * tileHeight - (root.loneSpotRows - 1) * Kirigami.Units.largeSpacing) / 2))
+                readonly property real edgeY: Math.min(root.loneSpotEdgeInset, Math.max(Kirigami.Units.largeSpacing,
+                    (stageBottom - stageTop - root.loneSpotRows * tileHeight - (root.loneSpotRows - 1) * rowGap) / 2))
                 readonly property real firstY: stageTop + edgeY
                 readonly property real lastY: Math.max(firstY, stageBottom - edgeY - tileHeight)
                 readonly property real stepX: root.loneSpotColumns < 2 ? 0 : (lastX - firstX) / (root.loneSpotColumns - 1)
                 // rows past those of a page go on below with the same spacing
-                readonly property real stepY: root.loneSpotRows < 2 ? tileHeight + Kirigami.Units.largeSpacing
-                                                                    : (lastY - firstY) / (root.loneSpotRows - 1)
+                // never closer than a folder, its text and the room between rows: where even the
+                // smallest folders don't fit under each other on the page, it scrolls
+                readonly property real stepY: Math.max(tileHeight + rowGap,
+                                                       root.loneSpotRows < 2 ? 0 : (lastY - firstY) / (root.loneSpotRows - 1))
                 function spotX(spot: int) : real {
                     return firstX + (spot % root.loneSpotColumns) * stepX
                 }
@@ -1272,7 +1738,7 @@ Item {
                 width: seasonFoldersView.availableWidth
                 // down to the last row of spots when there are more rows than fit on the page (it
                 // scrolls then); never less than the page, for the right-click on it
-                implicitHeight: rows > root.loneSpotRows ? spotY(spotCount - 1) + tileHeight + edgeY : 0
+                implicitHeight: spotY(spotCount - 1) + tileHeight + edgeY
                 height: Math.max(stageBottom, implicitHeight)
 
                 // right-click on the empty backdrop
@@ -1313,6 +1779,8 @@ Item {
                         readonly property bool dragged: seasonsGrid.draggedIndex === index
 
                         tileWidth: seasonsGrid.tileWidth
+                        // the texts may use the room up to the next folder
+                        textWidth: Math.max(seasonsGrid.tileWidth, seasonsGrid.stepX - Kirigami.Units.largeSpacing)
                         x: dragged ? seasonsGrid.dragX : seasonsGrid.spotX(spot)
                         y: dragged ? seasonsGrid.dragY : seasonsGrid.spotY(spot)
                         // the dragged tile is above the others
@@ -1343,14 +1811,10 @@ Item {
                         episodeCount: modelData.episodes.length
                         current: index === root.resumeSeasonIndex
                         tabLabel: root.hasTabLabels(root.currentTitle) ? root.tabLabelOf(modelData) : ""
+                        // the colour the preset in use gives its labels
+                        tabLabelColor: root.presetRevision >= 0 && root.currentTitle
+                                       ? PresetStore.labelColorFor(root.currentTitle.path) : "gold"
                         tab: shownPicture.tab
-
-                        Binding {
-                            target: seasonsGrid
-                            property: "tileHeight"
-                            value: seasonTile.height
-                            when: seasonTile.index === 0
-                        }
 
                         draggable: true
                         onDragStarted: {
@@ -1487,7 +1951,7 @@ Item {
     Kirigami.PlaceholderMessage {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
-        visible: root.currentTitle === null && library.titleCount === 0 && !library.scanning
+        visible: root.currentTitle === null && library.titleCount === 0 && !library.scanning && !root.eleganceOpen
         icon.name: "folder-videos"
         text: library.folders.length === 0
               ? KI18n.i18nc("@info", "No library folders yet")
@@ -1571,6 +2035,44 @@ Item {
 
         // as JSON, see tileSpots; a show that is not in it has its seasons in order
         property string gridSpots: "{}"
+        // how many spots across the saved numbers count with (4 until the grid became 5 across)
+        property int gridColumns: 4
+        // the same for the layout with 4 folders in a row, which has its own spots
+        property string gridSpots4: "{}"
+        // where the user put the arrows to the show before and after, as JSON (see root.arrowSpots);
+        // empty: where they are by themselves
+        property string showArrows: ""
+
+        // Saved for a grid with another number of spots across: every saved spot moves to the
+        // same row and column of the grid as it is now.
+        Component.onCompleted: {
+            root.loadArrowSpots()
+            const columns = 5
+            if (gridColumns === columns) {
+                return
+            }
+            const old = gridColumns >= 1 ? gridColumns : 4
+            const moved = spot => Number.isInteger(spot) && spot >= 0
+                                  ? Math.floor(spot / old) * columns + Math.min(spot % old, columns - 1) : spot
+            let saved = {}
+            try {
+                saved = JSON.parse(gridSpots) ?? {}
+            } catch (error) {
+                saved = {}
+            }
+            for (const path of Object.keys(saved)) {
+                if (Number.isInteger(saved[path])) {
+                    saved[path] = moved(saved[path])
+                } else if (saved[path] && typeof saved[path] === "object") {
+                    for (const season of Object.keys(saved[path])) {
+                        saved[path][season] = moved(saved[path][season])
+                    }
+                }
+            }
+            gridSpots = JSON.stringify(saved)
+            gridColumns = columns
+            sync()
+        }
 
         category: "SeasonTileSpots"
         location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/haruna/season-tile-spots.conf"
@@ -1581,19 +2083,63 @@ Item {
 
         // { path of the show's folder: { season (root.seasonKey): number of its spot } }
         // (or just the number of the spot, as it was saved for a show with a single season)
-        readonly property var byShow: {
+        // Each of the two layouts (5 and 4 folders in a row) has its own: byShow is that of the
+        // layout in use, otherShows that of the other one.
+        readonly property bool four: root.loneSpotColumns === 4
+        readonly property var byShow: parsed(four ? spotSettings.gridSpots4 : spotSettings.gridSpots)
+        readonly property var otherShows: parsed(four ? spotSettings.gridSpots : spotSettings.gridSpots4)
+
+        function parsed(text: string) : var {
             try {
-                return JSON.parse(spotSettings.gridSpots) ?? {}
+                return JSON.parse(text) ?? {}
             } catch (error) {
                 return {}
             }
         }
 
+        function store(shows: var) : void {
+            if (four) {
+                spotSettings.gridSpots4 = JSON.stringify(shows)
+            } else {
+                spotSettings.gridSpots = JSON.stringify(shows)
+            }
+            spotSettings.sync()
+        }
+
+        // What is saved for a show in this layout. A show that was only arranged in the other
+        // layout keeps those spots where this layout has them: the same row and column (a
+        // folder from a column this layout doesn't have goes back in line with the others).
+        function savedFor(path: string) : var {
+            const own = byShow[path]
+            if (own !== undefined) {
+                return own
+            }
+            const other = otherShows[path]
+            const from = four ? 5 : 4
+            const to = root.loneSpotColumns
+            const moved = spot => Number.isInteger(spot) && spot >= 0 && spot % from < to
+                                  ? Math.floor(spot / from) * to + spot % from : -1
+            if (Number.isInteger(other)) {
+                return moved(other)
+            }
+            if (other && typeof other === "object") {
+                const result = {}
+                for (const season of Object.keys(other)) {
+                    result[season] = moved(other[season])
+                }
+                return result
+            }
+            return undefined
+        }
+
         // The spot of each season of the show, in the order of its seasons. The seasons that were
         // moved are where they were put, the others fill the free spots in order.
         function spotsFor(title: var) : var {
+            if (!title) {
+                return []
+            }
             const seasons = title.seasons
-            const saved = byShow[title.path]
+            const saved = savedFor(title.path)
             const spots = new Array(seasons.length).fill(-1)
             const taken = new Set()
             for (let i = 0; i < seasons.length; i++) {
@@ -1624,22 +2170,25 @@ Item {
 
         function save(title: var, spots: var) : void {
             const changed = Object.assign({}, byShow)
-            if (spots.every((spot, index) => spot === index)) {
-                // in season order: nothing to remember
+            if (spots.every((spot, index) => spot === index) && otherShows[title.path] === undefined) {
+                // in season order (and not arranged in the other layout, whose spots would
+                // show here otherwise): nothing to remember
                 delete changed[title.path]
             } else {
                 const bySeason = {}
                 title.seasons.forEach((season, index) => bySeason[root.seasonKey(title, season)] = spots[index])
                 changed[title.path] = bySeason
             }
-            spotSettings.gridSpots = JSON.stringify(changed)
-            spotSettings.sync()
+            store(changed)
         }
 
+        // back in season order, in both layouts
         function reset(path: string) : void {
-            const changed = Object.assign({}, byShow)
-            delete changed[path]
-            spotSettings.gridSpots = JSON.stringify(changed)
+            for (const key of ["gridSpots", "gridSpots4"]) {
+                const changed = parsed(spotSettings[key])
+                delete changed[path]
+                spotSettings[key] = JSON.stringify(changed)
+            }
             spotSettings.sync()
         }
     }
@@ -1697,6 +2246,118 @@ Item {
         id: presetSaveDialog
 
         onSaveRequested: show => presetDialogs.save(show)
+    }
+
+    // the show before and the show after: an arrow in the top outer corner of each curtain,
+    // just under the bar, as far from the top as from the window's edge; or where the user
+    // dragged them ("Move arrows" in their menu)
+    Repeater {
+        id: showArrows
+
+        model: 2
+
+        ShowArrow {
+            id: showArrow
+
+            required property int index
+            readonly property real strip: Math.max(backdrop.sideWidth, 48)
+            // (clear of the scroll bar at the right edge)
+            readonly property int edge: 14
+            readonly property string side: pointsLeft ? "left" : "right"
+            readonly property var spot: root.arrowSpots ? root.arrowSpots[side] : null
+            // its middle: how far from its own edge of the window, and how far down. Kept on
+            // the curtain, inside the window and under the bar.
+            readonly property real underBar: root.height - libraryToolBar.height
+            readonly property real least: width / 2 + 2
+            readonly property real farthest: Math.max(least, strip - width / 2)
+            readonly property real lowest: Math.max(least, underBar - width / 2 - 2)
+            readonly property real fromEdge: spot ? Math.max(least, Math.min(farthest, spot.x * strip)) : edge + width / 2
+            readonly property real fromBar: spot ? Math.max(least, Math.min(lowest, spot.y * underBar)) : edge + height / 2
+
+            visible: root.showPageShown && !root.eleganceOpen && root.arrowIndex >= 0
+            pointsLeft: index === 0
+            moving: root.arrowsMoving
+            target: pointsLeft ? root.previousShow : root.nextShow
+            endText: root.currentCategory
+                     ? (pointsLeft ? "First show in %1" : "Last show in %1").arg(root.currentCategory.name)
+                     : ""
+            width: Math.round(Math.max(30, Math.min(46, strip * 0.42)))
+            height: width
+            x: Math.round((pointsLeft ? fromEdge : root.width - fromEdge) - width / 2)
+            y: Math.round(libraryToolBar.height + fromBar - height / 2)
+            z: 5
+            onClicked: root.arrowTo(target)
+            onMenuRequested: arrowMenu.popup()
+            onDragged: (middleX, middleY, alone) => {
+                const distance = Math.max(least, Math.min(farthest, pointsLeft ? middleX : root.width - middleX))
+                const down = Math.max(least, Math.min(lowest, middleY - libraryToolBar.height))
+                const placed = {x: distance / strip, y: down / underBar}
+                // the other arrow: mirrored (as high, as far from its own edge), or left where it is
+                const other = pointsLeft ? "right" : "left"
+                const otherArrow = showArrows.itemAt(pointsLeft ? 1 : 0)
+                const spots = {}
+                spots[side] = placed
+                spots[other] = alone ? {x: otherArrow.fromEdge / strip, y: otherArrow.fromBar / underBar} : placed
+                root.arrowSpots = spots
+            }
+            onDropped: root.saveArrowSpots()
+        }
+    }
+
+    Menu {
+        id: arrowMenu
+
+        MenuItem {
+            text: "Move arrows"
+            enabled: !root.arrowsMoving
+            onTriggered: {
+                root.arrowsMoving = true
+                arrowsDone.forceActiveFocus()
+            }
+        }
+        MenuItem {
+            text: "Reset position"
+            onTriggered: root.resetArrowSpots()
+        }
+    }
+
+    // while the arrows are moved: how, and the button that finishes it (Esc does too)
+    Rectangle {
+        visible: root.arrowsMoving
+        z: 6
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: libraryToolBar.height + Kirigami.Units.largeSpacing
+        width: Math.min(arrowsMovingRow.implicitWidth + Kirigami.Units.largeSpacing * 2, root.width - Kirigami.Units.largeSpacing * 2)
+        height: arrowsMovingRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+        radius: 4
+        color: Qt.alpha("#1C1C1C", 0.9)
+        border.width: 1
+        border.color: Qt.alpha("#E0B65A", 0.35)
+
+        RowLayout {
+            id: arrowsMovingRow
+
+            anchors.fill: parent
+            anchors.leftMargin: Kirigami.Units.largeSpacing
+            anchors.rightMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.largeSpacing
+
+            Label {
+                text: "Drag an arrow. Hold Shift to move just one."
+                color: "#d8d8d8"
+                elide: Text.ElideRight
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                Layout.fillWidth: true
+            }
+            Button {
+                id: arrowsDone
+
+                text: "Done"
+                onClicked: root.arrowsMoving = false
+                Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
+                Keys.onEscapePressed: root.arrowsMoving = false
+            }
+        }
     }
 
     // copies episodes into the season folders of a preset; the new folders then show its pictures

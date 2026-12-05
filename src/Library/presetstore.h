@@ -26,7 +26,7 @@ class QNetworkAccessManager;
  * A pack holds a small info file and the pictures:
  *   preset.json      { "haruna-preset": 1, "show", "aliases": [], "name", "creator", "tip",
  *                      "date", "version", "looks": [ "labelled", "plain" ], "look": "labelled",
- *                      "labelStyle": "se",
+ *                      "labelStyle": "se", "layout": { "perRow": 4, "folderSize": 4 },
  *                      "showIcon": "show.jpg",
  *                      "seasons": [ { "number": 1, "icon": "seasons/01.png",
  *                                     "folder": "Season 1", "episodes": [ 1, 20 ] } ],
@@ -35,9 +35,15 @@ class QNetworkAccessManager;
  * where its creator can be tipped, only ever https:// and only opened by a click on the
  * button for it. "looks": the preset comes Labelled (gold labels on the folder tabs,
  * written as "labelStyle" says: SE 01) and Plain (the same folders without labels); "look"
- * is the one it is meant to be seen in. All of these may be left out.)
+ * is the one it is meant to be seen in. "layout": how many season folders are in a row (4
+ * or 5) and how large they are (the step of "Folder size", 1 to 12): a show opens like that
+ * while it uses the preset. "labelColor": "black" gives the tab labels an elegant near-black
+ * (for folders that are not dark); without it they are antique gold. All of these may be
+ * left out.)
  * ("episodes": the overall numbers of the season's first and last episode; "icon", "folder"
- * and "episodes" may each be left out.)
+ * and "episodes" may each be left out. "named": [ 17, 14, 26 ] says that the files named
+ * S17E14 to S17E26 are this season's, for shows whose files carry one season number across
+ * several seasons; it may be left out too.)
  * Seasons are matched by their number, whatever their folders are called; folders without a
  * number (Specials, Clips) by their name. A pack belongs to the shows whose folder is named
  * like its show or one of its aliases (case, punctuation and years don't matter).
@@ -76,6 +82,13 @@ public:
     // { icon, tab } of a season. Empty when the show uses no preset or it has no such picture.
     Q_INVOKABLE QString showIcon(const QString &path) const;
     Q_INVOKABLE QVariantMap seasonIcon(const QString &path, int number, const QString &seasonName) const;
+    // The layout the preset in use brings for the show in path: { pack, columns, size }.
+    // Empty when the show uses no preset or the pack has no layout.
+    Q_INVOKABLE QVariantMap layoutFor(const QString &path) const;
+    // The colour of the tab labels the preset in use brings for the show in path: "black"
+    // (elegant near-black), or "gold" (antique gold: also for a pack that says nothing, and
+    // for a show without a preset).
+    Q_INVOKABLE QString labelColorFor(const QString &path) const;
 
     // Makes a pack of show = { name, aliases, showIcon, seasons: [ { number, name, icon, folder,
     // first, last } ] } (the pictures as urls of local files; folder, first and last: the
@@ -105,6 +118,26 @@ public:
     Q_INVOKABLE QVariantMap add(const QString &token);
     Q_INVOKABLE void discard(const QString &token);
 
+    // ---- "Elegance": all the presets, and the folder they live in (exportFolder) ----
+
+    // Adds every pack in the folder that is not added yet (a .zip someone sent, put there in
+    // the file manager). Returns { added, problems: [ { file, error } ] }. Only reads the folder.
+    Q_INVOKABLE QVariantMap syncFolder();
+    // Every added pack, grouped by show (alphabetically), the newest version first:
+    // [ { show, inLibrary, showPath, showName, category, categoryPath, packs: [ { id, title, name,
+    //   creator, version, date, tip, previews: [ url ], file (its .zip in the folder, or empty),
+    //   on, perRow } ] } ] for the library in categories.
+    Q_INVOKABLE QVariantList overview(const QVariantList &categories) const;
+    // the show in path uses this pack (on) or stops using it (off)
+    Q_INVOKABLE void use(const QString &path, const QString &packId, bool on);
+    // opens the folder in the file manager, with the pack's .zip selected
+    Q_INVOKABLE bool share(const QString &packId);
+    Q_INVOKABLE bool openFolder() const;
+    // Deletes a pack: every show that uses it stops using it (and looks as before), its .zip
+    // in the folder is moved to the Trash (never deleted for good) and the app's copy of it is
+    // removed. Nothing is removed if the .zip can't be moved to the Trash. Returns { ok, error }.
+    Q_INVOKABLE QVariantMap remove(const QString &packId);
+
     // Community presets. source: the address of a GitHub repository (or a folder on this
     // computer) with an index.json: { "haruna-presets": 1, "packs": [ { "show", "aliases",
     // "creator", "date", "version", "file": "packs/x.zip", "previews": [ "previews/x/1.png" ] } ] }
@@ -132,6 +165,12 @@ private:
         QString tip;
         // "labelled" or "plain"; empty for a pack that says nothing about looks
         QString look;
+        // the colour of its tab labels: "black", or empty for the antique gold
+        QString labelColor;
+        // how the season folders are laid out: 4 or 5 in a row and the step of "Folder size"
+        // (1 to 12); 0 for a pack that brings no layout
+        int layoutPerRow{0};
+        int layoutFolderSize{0};
         // name of the file in the pack, empty if it has none
         QString showIcon;
         // number -> file, for the seasons that have a picture
@@ -142,6 +181,12 @@ private:
             QString folder;
             int first{0};
             int last{0};
+            // files named as episodes namedFirst to namedLast of season namedSeason belong
+            // to this season (a show whose files carry one season number for several
+            // seasons: S17E14 to S17E26 are season 18); -1 if the season has no such rule
+            int namedSeason{-1};
+            int namedFirst{0};
+            int namedLast{0};
         };
         QMap<int, SeasonInfo> seasonInfo;
         // (name, file)
@@ -150,6 +195,8 @@ private:
         QHash<QString, QByteArray> data;
         QHash<QString, QString> formats;
         QString id;
+        // the .zip it was read from
+        QByteArray zip;
     };
 
     PresetStore();
@@ -157,6 +204,17 @@ private:
     void load();
     void save() const;
     void bump();
+    // Several windows of the app can be open, each with the saved data in its memory: before
+    // anything is changed it is read again if another one has saved in the meantime, so that
+    // one window never writes over what another one did. Returns true if it was read again.
+    bool reloadIfChanged();
+    // The saved copy of a pack's info is made again from its .zip in the presets folder where
+    // it was made by an older version of the app (and so lacks what was added since, like the
+    // colour of the labels) or lost its pictures; a pack of which nothing is left is dropped.
+    void heal();
+    // what the saved data looked like when it was last read or written (its time and size)
+    QString savedStamp() const;
+    mutable QString m_stamp;
 
     static QString normalized(const QString &name);
     // ids of the added packs that belong to a show called name
@@ -166,6 +224,10 @@ private:
     static bool readPack(const QByteArray &zip, Pack &pack, QString &error);
     QVariantMap describe(const Pack &pack, const QVariantList &categories);
     bool install(const Pack &pack, QString &error);
+    // pack id -> its .zip in the folder, for the files that are there now
+    QHash<QString, QString> folderFiles();
+    // a pack that came from elsewhere (a file picked or dropped, a download) gets its .zip into the folder
+    void keepInFolder(const Pack &pack);
     QUrl fileUrl(const QString &packId, const QString &file) const;
     // the address the files of a source are under, invalid (and error set) if source is no good
     static QUrl sourceBase(const QString &source, QString &error);
@@ -176,6 +238,8 @@ private:
     QJsonObject m_packs;
     // show folder -> { pack, on }
     QJsonObject m_use;
+    // .zip in the folder -> { size, time, id }: so that a file is only read again when it changed
+    QJsonObject m_files;
     QHash<QString, Pack> m_pending;
     QNetworkAccessManager *m_network{nullptr};
     int m_revision{0};

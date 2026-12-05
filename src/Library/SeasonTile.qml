@@ -30,10 +30,15 @@ Item {
 
     // written on the folder's tab ("No. 3"), nothing when empty
     property string tabLabel: ""
+    // "gold" or "black": the colour of the label on a custom icon (see TabLabel)
+    property string tabLabelColor: "gold"
     // where the tab of the custom icon is, as fractions of the picture (see folderTab in library.cpp)
     property var tab: ({})
 
     property int tileWidth: Kirigami.Units.gridUnit * 11
+    // room for the name and the count under the folder: may be wider than the folder where
+    // there is space beside it; longer texts are cut short with "…"
+    property real textWidth: tileWidth
     readonly property bool hasIcon: root.icon !== "" && iconImage.status !== Image.Error
 
     // double-click, like the other tiles; a single click does nothing
@@ -114,6 +119,7 @@ Item {
 
                 visible: root.hasIcon && root.tabLabel !== "" && iconImage.status === Image.Ready
                 text: root.tabLabel
+                tone: root.tabLabelColor
                 x: pictureX + at.x * iconImage.paintedWidth
                 y: pictureY + at.y * iconImage.paintedHeight
                 tabWidth: at.width * iconImage.paintedWidth
@@ -207,7 +213,8 @@ Item {
 
         anchors.top: picture.bottom
         anchors.topMargin: Tuning.values.gridTitleGap
-        width: root.tileWidth
+        x: (root.tileWidth - width) / 2
+        width: root.textWidth
         font.pointSize: Tuning.values.gridTitleSize
         text: root.name
         textFormat: Text.PlainText
@@ -222,7 +229,9 @@ Item {
         id: countLabel
 
         anchors.top: label.bottom
-        width: root.tileWidth
+        x: (root.tileWidth - width) / 2
+        width: root.textWidth
+        elide: Text.ElideRight
         text: root.countText !== ""
               ? root.countText
               : KI18n.i18ncp("@info number of episodes in a season", "%1 episode", "%1 episodes", root.episodeCount)

@@ -75,6 +75,31 @@ ToolBar {
         }
 
         Item {
+            id: eleganceAnchor
+
+            implicitWidth: 0
+            implicitHeight: 1
+
+            EleganceButton {
+                id: eleganceMeasure
+
+                visible: false
+            }
+        }
+
+        // (in the library, its own bar has this button: this one is where that one is on the
+        // library's first page, as far as there is room)
+        EleganceButton {
+            readonly property real room: headerRow.width - eleganceAnchor.x - headerRow.spacing
+
+            visible: !(root.Window.window as Main).libraryOpen
+            compact: room < eleganceMeasure.implicitWidth + Kirigami.Units.largeSpacing
+            Layout.leftMargin: Math.max(0, Math.min((root.Window.window as Main).eleganceSpotX - eleganceAnchor.x - headerRow.spacing,
+                                                    room - implicitWidth))
+            onClicked: (root.Window.window as Main).openEleganceFromPlayer()
+        }
+
+        Item {
             Layout.fillWidth: true
         }
     }

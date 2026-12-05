@@ -13,7 +13,12 @@
 
 #include <QBuffer>
 #include <QCryptographicHash>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusUnixFileDescriptor>
 #include <QDate>
+#include <QDateTime>
+#include <QMap>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -133,6 +138,7 @@ PresetStore::PresetStore()
     , m_network{new QNetworkAccessManager(this)}
 {
     load();
+    heal();
 }
 
 QString PresetStore::dataDir()
@@ -143,6 +149,11 @@ QString PresetStore::dataDir()
 
 QString PresetStore::exportFolder() const
 {
+    // (another folder for a test setup, see haruna.sh --stranger)
+    const auto other = qEnvironmentVariable("HARUNA_PRESETS_DIR");
+    if (!other.isEmpty() && QDir::isAbsolutePath(other)) {
+        return QDir::cleanPath(other);
+    }
     return QDir::homePath() + u"/Haruna Presets"_s;
 }
 
@@ -157,13 +168,75 @@ void PresetStore::bump()
     Q_EMIT changed();
 }
 
+// how much of a pack's info install() keeps: raised when it keeps more, so that copies made
+// before are made again (2: the colour of the labels)
+constexpr int READER = 2;
+
+QString PresetStore::savedStamp() const
+{
+    const QFileInfo file(dataDir() + u"/presets.json"_s);
+    return file.exists() ? u"%1/%2"_s.arg(file.lastModified().toMSecsSinceEpoch()).arg(file.size()) : QString{};
+}
+
 void PresetStore::load()
 {
+    m_stamp = savedStamp();
     QFile file(dataDir() + u"/presets.json"_s);
     if (file.open(QIODevice::ReadOnly)) {
         const auto root = QJsonDocument::fromJson(file.readAll()).object();
         m_packs = root.value(u"packs"_s).toObject();
         m_use = root.value(u"use"_s).toObject();
+        m_files = root.value(u"files"_s).toObject();
+    }
+}
+
+bool PresetStore::reloadIfChanged()
+{
+    const auto stamp = savedStamp();
+    if (stamp == m_stamp || stamp.isEmpty()) {
+        return false;
+    }
+    load();
+    heal();
+    bump();
+    return true;
+}
+
+void PresetStore::heal()
+{
+    QHash<QString, QString> zips;
+    bool zipsRead = false;
+    bool dropped = false;
+    const auto ids = m_packs.keys();
+    for (const auto &id : ids) {
+        const auto entry = m_packs.value(id).toObject();
+        const bool hasPictures = QDir(u"%1/packs/%2"_s.arg(dataDir(), id)).exists();
+        if (entry.value(u"reader"_s).toInt() >= READER && hasPictures) {
+            continue;
+        }
+        if (!zipsRead) {
+            zips = folderFiles();
+            zipsRead = true;
+        }
+        QFile file(zips.value(id));
+        Pack pack;
+        QString error;
+        if (zips.contains(id) && file.open(QIODevice::ReadOnly) && readPack(file.readAll(), pack, error) && pack.id == id) {
+            install(pack, error);
+            continue;
+        }
+        // nothing left of it (no pictures, no .zip) and no show uses it: it is not a preset any more
+        bool used = false;
+        for (auto it = m_use.begin(); it != m_use.end(); ++it) {
+            used = used || it.value().toObject().value(u"pack"_s).toString() == id;
+        }
+        if (!hasPictures && !used) {
+            m_packs.remove(id);
+            dropped = true;
+        }
+    }
+    if (dropped) {
+        save();
     }
 }
 
@@ -172,9 +245,10 @@ void PresetStore::save() const
     QDir().mkpath(dataDir());
     QSaveFile file(dataDir() + u"/presets.json"_s);
     if (file.open(QIODevice::WriteOnly)) {
-        file.write(QJsonDocument(QJsonObject{{u"packs"_s, m_packs}, {u"use"_s, m_use}}).toJson());
+        file.write(QJsonDocument(QJsonObject{{u"packs"_s, m_packs}, {u"use"_s, m_use}, {u"files"_s, m_files}}).toJson());
         file.commit();
     }
+    m_stamp = savedStamp();
 }
 
 QString PresetStore::normalized(const QString &name)
@@ -293,6 +367,7 @@ QVariantMap PresetStore::stateFor(const QString &path, const QString &name) cons
 
 void PresetStore::setOn(const QString &path, const QString &name, bool on)
 {
+    reloadIfChanged();
     const auto state = stateFor(path, name);
     const auto picked = state.value(u"pack"_s).toString();
     if (picked.isEmpty()) {
@@ -305,6 +380,7 @@ void PresetStore::setOn(const QString &path, const QString &name, bool on)
 
 void PresetStore::choose(const QString &path, const QString &packId)
 {
+    reloadIfChanged();
     if (!m_packs.contains(packId)) {
         return;
     }
@@ -335,6 +411,31 @@ QString PresetStore::showIcon(const QString &path) const
     }
     const auto id = use.value(u"pack"_s).toString();
     return fileUrl(id, m_packs.value(id).toObject().value(u"showIcon"_s).toString()).toString();
+}
+
+QVariantMap PresetStore::layoutFor(const QString &path) const
+{
+    const auto use = m_use.value(path).toObject();
+    if (!use.value(u"on"_s).toBool()) {
+        return {};
+    }
+    const auto id = use.value(u"pack"_s).toString();
+    const auto layout = m_packs.value(id).toObject().value(u"layout"_s).toObject();
+    const int perRow = layout.value(u"perRow"_s).toInt();
+    if (perRow != 4 && perRow != 5) {
+        return {};
+    }
+    return QVariantMap{{u"pack"_s, id}, {u"columns"_s, perRow}, {u"size"_s, layout.value(u"folderSize"_s).toInt()}};
+}
+
+QString PresetStore::labelColorFor(const QString &path) const
+{
+    const auto use = m_use.value(path).toObject();
+    if (!use.value(u"on"_s).toBool()) {
+        return u"gold"_s;
+    }
+    const auto pack = m_packs.value(use.value(u"pack"_s).toString()).toObject();
+    return pack.value(u"labelColor"_s).toString() == u"black"_s ? u"black"_s : u"gold"_s;
 }
 
 QVariantMap PresetStore::seasonIcon(const QString &path, int number, const QString &seasonName) const
@@ -390,6 +491,9 @@ QVariantList PresetStore::seasonsOf(const QString &packId) const
             {u"folder"_s, folder},
             {u"first"_s, season.value(u"first"_s).toInt()},
             {u"last"_s, season.value(u"last"_s).toInt()},
+            {u"namedSeason"_s, season.value(u"namedSeason"_s).toInt(-1)},
+            {u"namedFirst"_s, season.value(u"namedFirst"_s).toInt()},
+            {u"namedLast"_s, season.value(u"namedLast"_s).toInt()},
         });
     }
     return result;
@@ -481,6 +585,16 @@ QVariantMap PresetStore::exportPreset(const QVariantMap &show, const QString &cr
     info.insert(u"looks"_s, QJsonArray{u"labelled"_s, u"plain"_s});
     info.insert(u"look"_s, u"labelled"_s);
     info.insert(u"labelStyle"_s, u"se"_s);
+    // the colour of the labels: antique gold unless the pack says black
+    if (show.value(u"labelColor"_s).toString() == u"black"_s) {
+        info.insert(u"labelColor"_s, u"black"_s);
+    }
+    // how the show's season folders are laid out now: a show opens like that while it uses the preset
+    const auto layout = show.value(u"layout"_s).toMap();
+    const int perRow = layout.value(u"perRow"_s).toInt();
+    if (perRow == 4 || perRow == 5) {
+        info.insert(u"layout"_s, QJsonObject{{u"perRow"_s, perRow}, {u"folderSize"_s, std::clamp(layout.value(u"folderSize"_s).toInt(), 1, 12)}});
+    }
     info.insert(u"date"_s, QDate::currentDate().toString(Qt::ISODate));
 
     QByteArray data;
@@ -518,6 +632,15 @@ QVariantMap PresetStore::exportPreset(const QVariantMap &show, const QString &cr
             if (first > 0 && last >= first) {
                 item.insert(u"episodes"_s, QJsonArray{first, last});
                 ++ranges;
+            }
+            const int namedSeason = season.contains(u"namedSeason"_s) ? season.value(u"namedSeason"_s).toInt() : -1;
+            const int namedFirst = season.value(u"namedFirst"_s).toInt();
+            const int namedLast = season.value(u"namedLast"_s).toInt();
+            if (namedSeason >= 0 && namedFirst > 0 && namedLast >= namedFirst) {
+                item.insert(u"named"_s, QJsonArray{namedSeason, namedFirst, namedLast});
+                if (!(first > 0 && last >= first)) {
+                    ++ranges;
+                }
             }
             if (hasPicture) {
                 const auto file = u"seasons/%1.%2"_s.arg(number, 2, 10, QLatin1Char('0')).arg(format);
@@ -675,6 +798,12 @@ bool PresetStore::readPack(const QByteArray &zipData, Pack &pack, QString &error
     pack.tip = safeTip(info.value(u"tip"_s).toString());
     const auto look = info.value(u"look"_s).toString();
     pack.look = look == u"plain"_s || look == u"labelled"_s ? look : QString{};
+    pack.labelColor = info.value(u"labelColor"_s).toString() == u"black"_s ? u"black"_s : QString{};
+    const auto layout = info.value(u"layout"_s).toObject();
+    if (layout.value(u"perRow"_s).toInt() == 4 || layout.value(u"perRow"_s).toInt() == 5) {
+        pack.layoutPerRow = layout.value(u"perRow"_s).toInt();
+        pack.layoutFolderSize = std::clamp(layout.value(u"folderSize"_s).toInt(4), 1, 12);
+    }
     pack.date = info.value(u"date"_s).toString().simplified().left(20);
     pack.version = std::max(1, info.value(u"version"_s).toInt(1));
 
@@ -722,6 +851,13 @@ bool PresetStore::readPack(const QByteArray &zipData, Pack &pack, QString &error
             seasonInfo.first = episodes.at(0).toInt();
             seasonInfo.last = episodes.at(1).toInt();
         }
+        const auto named = season.value(u"named"_s).toArray();
+        if (named.size() == 3 && named.at(0).toInt(-1) >= 0 && named.at(0).toInt() <= 9999 && named.at(1).toInt() > 0
+            && named.at(2).toInt() >= named.at(1).toInt() && named.at(2).toInt() < 100000) {
+            seasonInfo.namedSeason = named.at(0).toInt();
+            seasonInfo.namedFirst = named.at(1).toInt();
+            seasonInfo.namedLast = named.at(2).toInt();
+        }
         pack.seasonInfo.insert(number, seasonInfo);
         if (icon.isEmpty()) {
             continue; // a season without a picture
@@ -747,7 +883,7 @@ bool PresetStore::readPack(const QByteArray &zipData, Pack &pack, QString &error
     }
     bool hasEpisodes = false;
     for (const auto &seasonInfo : std::as_const(pack.seasonInfo)) {
-        hasEpisodes = hasEpisodes || seasonInfo.first > 0;
+        hasEpisodes = hasEpisodes || seasonInfo.first > 0 || seasonInfo.namedSeason >= 0;
     }
     if (pack.data.isEmpty() && !hasEpisodes) {
         error = u"The preset has no pictures and no list of episodes in it."_s;
@@ -755,6 +891,7 @@ bool PresetStore::readPack(const QByteArray &zipData, Pack &pack, QString &error
     }
     // the same pack always gets the same id: adding it twice changes nothing
     pack.id = QString::fromLatin1(QCryptographicHash::hash(zipData, QCryptographicHash::Sha1).toHex().left(16));
+    pack.zip = zipData;
     return true;
 }
 
@@ -837,6 +974,7 @@ QVariantMap PresetStore::describe(const Pack &pack, const QVariantList &categori
         {u"title"_s, credit(pack.name, pack.show, pack.creator)},
         {u"tip"_s, pack.tip},
         {u"looks"_s, !pack.look.isEmpty()},
+        {u"perRow"_s, pack.layoutPerRow},
         {u"date"_s, pack.date},
         {u"version"_s, pack.version},
         {u"count"_s, int(pack.data.size())},
@@ -878,6 +1016,7 @@ QVariantMap PresetStore::inspect(const QUrl &fileUrl, const QVariantList &catego
 
 bool PresetStore::install(const Pack &pack, QString &error)
 {
+    reloadIfChanged();
     const QDir dir(u"%1/packs/%2"_s.arg(dataDir(), pack.id));
     if (!QDir().mkpath(dir.absolutePath())) {
         error = u"Could not write to the app's data folder."_s;
@@ -910,6 +1049,7 @@ bool PresetStore::install(const Pack &pack, QString &error)
         {u"creator"_s, pack.creator},
         {u"date"_s, pack.date},
         {u"version"_s, pack.version},
+        {u"reader"_s, READER},
     };
     if (!pack.name.isEmpty()) {
         entry.insert(u"name"_s, pack.name);
@@ -919,6 +1059,12 @@ bool PresetStore::install(const Pack &pack, QString &error)
     }
     if (!pack.look.isEmpty()) {
         entry.insert(u"look"_s, pack.look);
+    }
+    if (!pack.labelColor.isEmpty()) {
+        entry.insert(u"labelColor"_s, pack.labelColor);
+    }
+    if (pack.layoutPerRow > 0) {
+        entry.insert(u"layout"_s, QJsonObject{{u"perRow"_s, pack.layoutPerRow}, {u"folderSize"_s, pack.layoutFolderSize}});
     }
     bool ok = true;
     if (!pack.showIcon.isEmpty()) {
@@ -934,6 +1080,11 @@ bool PresetStore::install(const Pack &pack, QString &error)
             {u"first"_s, it.value().first},
             {u"last"_s, it.value().last},
         };
+        if (it.value().namedSeason >= 0) {
+            season.insert(u"namedSeason"_s, it.value().namedSeason);
+            season.insert(u"namedFirst"_s, it.value().namedFirst);
+            season.insert(u"namedLast"_s, it.value().namedLast);
+        }
         if (pack.seasons.contains(it.key())) {
             const auto local = store(pack.seasons.value(it.key()), u"season-%1"_s.arg(it.key()));
             ok = ok && !local.isEmpty();
@@ -956,9 +1107,314 @@ bool PresetStore::install(const Pack &pack, QString &error)
     entry.insert(u"seasons"_s, seasons);
     entry.insert(u"others"_s, others);
     m_packs.insert(pack.id, entry);
+    keepInFolder(pack);
     save();
     bump();
     return true;
+}
+
+QHash<QString, QString> PresetStore::folderFiles()
+{
+    QHash<QString, QString> byId;
+    QJsonObject seen;
+    const auto zips = QDir(exportFolder()).entryInfoList({u"*.zip"_s}, QDir::Files | QDir::Readable, QDir::Name);
+    for (const auto &zip : zips) {
+        if (zip.size() <= 0 || zip.size() > MAX_ZIP_SIZE) {
+            continue;
+        }
+        const auto path = zip.absoluteFilePath();
+        const auto time = zip.lastModified().toMSecsSinceEpoch();
+        const auto known = m_files.value(path).toObject();
+        QString id;
+        if (known.value(u"size"_s).toDouble() == double(zip.size()) && known.value(u"time"_s).toDouble() == double(time)) {
+            id = known.value(u"id"_s).toString();
+        } else {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) {
+                continue;
+            }
+            id = QString::fromLatin1(QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha1).toHex().left(16));
+        }
+        seen.insert(path, QJsonObject{{u"size"_s, double(zip.size())}, {u"time"_s, double(time)}, {u"id"_s, id}});
+        if (!byId.contains(id)) {
+            byId.insert(id, path);
+        }
+    }
+    if (seen != m_files) {
+        m_files = seen;
+        save();
+    }
+    return byId;
+}
+
+void PresetStore::keepInFolder(const Pack &pack)
+{
+    if (pack.zip.isEmpty() || folderFiles().contains(pack.id)) {
+        return;
+    }
+    const QDir folder(exportFolder());
+    if (!QDir().mkpath(folder.absolutePath())) {
+        return;
+    }
+    auto base = fileSafe(pack.name.isEmpty() ? pack.show : pack.name);
+    if (base.isEmpty()) {
+        base = u"Preset"_s;
+    }
+    const auto creator = fileSafe(pack.creator);
+    if (!creator.isEmpty()) {
+        base += u" - "_s + creator;
+    }
+    base += u" - v%1"_s.arg(pack.version);
+    // under a name that is free: a file that is there is never written over
+    for (int attempt = 1; attempt < 100; ++attempt) {
+        QFile file(folder.absoluteFilePath(attempt == 1 ? base + u".zip"_s : u"%1 (%2).zip"_s.arg(base).arg(attempt)));
+        if (file.exists()) {
+            continue;
+        }
+        if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            file.write(pack.zip);
+            file.close();
+        }
+        return;
+    }
+}
+
+QVariantMap PresetStore::syncFolder()
+{
+    reloadIfChanged();
+    int added = 0;
+    QVariantList problems;
+    const auto files = folderFiles();
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        if (m_packs.contains(it.key())) {
+            continue;
+        }
+        QFile file(it.value());
+        Pack pack;
+        QString error;
+        if (!file.open(QIODevice::ReadOnly)) {
+            error = u"The file could not be opened."_s;
+        } else if (readPack(file.readAll(), pack, error) && install(pack, error)) {
+            ++added;
+            continue;
+        }
+        problems.append(QVariantMap{{u"file"_s, QFileInfo(it.value()).fileName()}, {u"error"_s, error}});
+    }
+    return QVariantMap{{u"added"_s, added}, {u"problems"_s, problems}};
+}
+
+QVariantList PresetStore::overview(const QVariantList &categories) const
+{
+    // the .zip of each pack, where it is in the folder (as it was found the last time the folder was read)
+    QHash<QString, QString> files;
+    for (auto it = m_files.begin(); it != m_files.end(); ++it) {
+        const auto id = it.value().toObject().value(u"id"_s).toString();
+        if (!files.contains(id) && QFile::exists(it.key())) {
+            files.insert(id, it.key());
+        }
+    }
+
+    struct Group {
+        QString show;
+        QVariantMap where;
+        QVariantList packs;
+        QList<QPair<int, QString>> order;
+    };
+    QMap<QString, Group> groups;
+    for (auto it = m_packs.begin(); it != m_packs.end(); ++it) {
+        const auto pack = it.value().toObject();
+        const auto show = pack.value(u"show"_s).toString();
+        const auto key = normalized(show);
+        auto &group = groups[key];
+        if (group.show.isEmpty()) {
+            group.show = show;
+            // the show of the library it is for: the first one of that name
+            for (const auto &categoryEntry : categories) {
+                const auto category = categoryEntry.toMap();
+                if (category.value(u"movies"_s).toBool() || !group.where.isEmpty()) {
+                    continue;
+                }
+                const auto titles = category.value(u"titles"_s).toList();
+                for (const auto &titleEntry : titles) {
+                    const auto title = titleEntry.toMap();
+                    if (!title.value(u"isMovie"_s).toBool() && matches(pack, title.value(u"name"_s).toString())) {
+                        group.where = QVariantMap{
+                            {u"showPath"_s, title.value(u"path"_s)},
+                            {u"showName"_s, title.value(u"name"_s)},
+                            {u"category"_s, category.value(u"name"_s)},
+                            {u"categoryPath"_s, category.value(u"path"_s)},
+                        };
+                        break;
+                    }
+                }
+            }
+        }
+        const auto showPath = group.where.value(u"showPath"_s).toString();
+        const auto use = m_use.value(showPath).toObject();
+        const auto creator = pack.value(u"creator"_s).toString();
+        // a look at it: the show's picture and its first seasons
+        QStringList previews;
+        const auto showIcon = fileUrl(it.key(), pack.value(u"showIcon"_s).toString());
+        if (showIcon.isValid()) {
+            previews.append(showIcon.toString());
+        }
+        const auto seasons = pack.value(u"seasons"_s).toArray();
+        for (const auto &season : seasons) {
+            const auto url = fileUrl(it.key(), season.toObject().value(u"file"_s).toString());
+            if (url.isValid() && previews.size() < 5) {
+                previews.append(url.toString());
+            }
+        }
+        const int version = pack.value(u"version"_s).toInt();
+        group.packs.append(QVariantMap{
+            {u"id"_s, it.key()},
+            {u"title"_s, credit(pack.value(u"name"_s).toString(), show, creator)},
+            {u"name"_s, pack.value(u"name"_s).toString().isEmpty() ? show : pack.value(u"name"_s).toString()},
+            {u"creator"_s, creator},
+            {u"version"_s, version},
+            {u"date"_s, pack.value(u"date"_s).toString()},
+            {u"tip"_s, safeTip(pack.value(u"tip"_s).toString())},
+            {u"previews"_s, previews},
+            {u"file"_s, files.value(it.key())},
+            {u"on"_s, !showPath.isEmpty() && use.value(u"on"_s).toBool() && use.value(u"pack"_s).toString() == it.key()},
+            {u"perRow"_s, pack.value(u"layout"_s).toObject().value(u"perRow"_s).toInt()},
+        });
+    }
+
+    QVariantList result;
+    QList<Group> sorted = groups.values();
+    std::sort(sorted.begin(), sorted.end(), [](const Group &a, const Group &b) {
+        return a.show.localeAwareCompare(b.show) < 0;
+    });
+    for (auto &group : sorted) {
+        // the newest version first
+        std::stable_sort(group.packs.begin(), group.packs.end(), [](const QVariant &a, const QVariant &b) {
+            const auto packA = a.toMap();
+            const auto packB = b.toMap();
+            if (packA.value(u"version"_s).toInt() != packB.value(u"version"_s).toInt()) {
+                return packA.value(u"version"_s).toInt() > packB.value(u"version"_s).toInt();
+            }
+            return packA.value(u"date"_s).toString() > packB.value(u"date"_s).toString();
+        });
+        auto entry = group.where;
+        entry.insert(u"show"_s, group.show);
+        entry.insert(u"inLibrary"_s, !group.where.isEmpty());
+        entry.insert(u"packs"_s, group.packs);
+        result.append(entry);
+    }
+    return result;
+}
+
+void PresetStore::use(const QString &path, const QString &packId, bool on)
+{
+    reloadIfChanged();
+    if (path.isEmpty() || !m_packs.contains(packId)) {
+        return;
+    }
+    m_use.insert(path, QJsonObject{{u"pack"_s, packId}, {u"on"_s, on}});
+    save();
+    bump();
+}
+
+bool PresetStore::share(const QString &packId)
+{
+    const auto path = folderFiles().value(packId);
+    if (path.isEmpty()) {
+        return false;
+    }
+    // "show this file in its folder": asked from the desktop (works from inside the sandbox) ...
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly)) {
+        auto message = QDBusMessage::createMethodCall(u"org.freedesktop.portal.Desktop"_s, u"/org/freedesktop/portal/desktop"_s,
+                                                      u"org.freedesktop.portal.OpenURI"_s, u"OpenDirectory"_s);
+        message << QString{} << QVariant::fromValue(QDBusUnixFileDescriptor(file.handle())) << QVariantMap{};
+        const auto reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 3000);
+        if (reply.type() == QDBusMessage::ReplyMessage) {
+            return true;
+        }
+    }
+    // ... or from the file manager itself ...
+    auto message = QDBusMessage::createMethodCall(u"org.freedesktop.FileManager1"_s, u"/org/freedesktop/FileManager1"_s,
+                                                  u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
+    message << QStringList{QUrl::fromLocalFile(path).toString()} << QString{};
+    if (QDBusConnection::sessionBus().call(message, QDBus::Block, 3000).type() == QDBusMessage::ReplyMessage) {
+        return true;
+    }
+    // ... and if neither is there, the folder is opened
+    return openFolder();
+}
+
+namespace
+{
+// To the Trash, where it can be restored from; false if that was not possible.
+bool moveToTrash(const QString &path)
+{
+    // asked from the desktop: the real Trash, also from inside the sandbox
+    {
+        QFile file(path);
+        if (file.open(QIODevice::ReadWrite)) {
+            auto message = QDBusMessage::createMethodCall(u"org.freedesktop.portal.Desktop"_s, u"/org/freedesktop/portal/desktop"_s,
+                                                          u"org.freedesktop.portal.Trash"_s, u"TrashFile"_s);
+            message << QVariant::fromValue(QDBusUnixFileDescriptor(file.handle()));
+            const auto reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 5000);
+            file.close();
+            if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty() && reply.arguments().constFirst().toUInt() == 1
+                && !QFile::exists(path)) {
+                return true;
+            }
+        }
+    }
+    if (!QFile::exists(path)) {
+        return true;
+    }
+    // without it (not sandboxed): Qt's own way to the Trash
+    return QFile::moveToTrash(path) && !QFile::exists(path);
+}
+}
+
+QVariantMap PresetStore::remove(const QString &packId)
+{
+    reloadIfChanged();
+    if (!m_packs.contains(packId)) {
+        return QVariantMap{{u"ok"_s, false}, {u"error"_s, u"This preset is not there any more."_s}};
+    }
+    // its .zip (every copy of it in the folder) goes to the Trash first
+    folderFiles();
+    QStringList zips;
+    for (auto it = m_files.begin(); it != m_files.end(); ++it) {
+        if (it.value().toObject().value(u"id"_s).toString() == packId && QFile::exists(it.key())) {
+            zips.append(it.key());
+        }
+    }
+    for (const auto &zip : std::as_const(zips)) {
+        if (!moveToTrash(zip)) {
+            return QVariantMap{{u"ok"_s, false},
+                               {u"error"_s, u"%1 could not be moved to the Trash, so nothing was deleted."_s.arg(QFileInfo(zip).fileName())}};
+        }
+        m_files.remove(zip);
+    }
+    // the shows that use it go back to how they were
+    const auto shows = m_use.keys();
+    for (const auto &show : shows) {
+        if (m_use.value(show).toObject().value(u"pack"_s).toString() == packId) {
+            m_use.remove(show);
+        }
+    }
+    m_packs.remove(packId);
+    // the app's own copy of its pictures (in the app's data folder)
+    static const QRegularExpression idPattern(u"^[0-9a-f]{16}$"_s);
+    if (idPattern.match(packId).hasMatch()) {
+        QDir(u"%1/packs/%2"_s.arg(dataDir(), packId)).removeRecursively();
+    }
+    save();
+    bump();
+    return QVariantMap{{u"ok"_s, true}, {u"trashed"_s, int(zips.size())}};
+}
+
+bool PresetStore::openFolder() const
+{
+    QDir().mkpath(exportFolder());
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(exportFolder()));
 }
 
 QVariantMap PresetStore::add(const QString &token)

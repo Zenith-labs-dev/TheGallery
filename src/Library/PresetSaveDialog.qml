@@ -28,6 +28,8 @@ Dialog {
     // rows the user typed in are not filled in again
     property var typed: ({})
     property bool lookingUp: false
+    // what PresetEquip.seasonRanges found: kept for the seasons whose files carry another season's number
+    property var ranges: []
 
     // the pack is to be made of show, its seasons now with first and last
     signal saveRequested(show: var)
@@ -35,6 +37,8 @@ Dialog {
     // presetName: what the preset was called the last time, the show's name if it is the first
     function openFor(show: var, ranges: var, presetName: string) : void {
         root.show = show
+        root.ranges = ranges
+        colorBox.currentIndex = show.labelColor === "black" ? 1 : 0
         nameField.text = presetName !== "" ? presetName : show.name
         root.typed = {}
         root.rows = show.seasons.filter(season => season.number >= 0).map(season => {
@@ -72,10 +76,14 @@ Dialog {
     onAccepted: {
         const show = Object.assign({}, root.show)
         show.presetName = nameField.text.trim()
+        show.labelColor = colorBox.currentIndex === 1 ? "black" : "gold"
         show.seasons = root.show.seasons.map(season => {
             const row = root.rows.find(row => row.number === season.number)
             const range = row && season.number >= 0 ? root.parse(row.range) : [0, 0]
-            return Object.assign({}, season, {first: range[0], last: range[1]})
+            const known = root.ranges.find(known => known.number === season.number)
+            const named = known && known.namedSeason !== undefined && season.number >= 0
+                        ? {namedSeason: known.namedSeason, namedFirst: known.namedFirst, namedLast: known.namedLast} : {}
+            return Object.assign({}, season, {first: range[0], last: range[1]}, named)
         })
         root.saveRequested(show)
     }
@@ -144,6 +152,26 @@ Dialog {
                 text: LibrarySettings.presetCreator.trim() !== "" ? "by %1".arg(LibrarySettings.presetCreator.trim()) : ""
                 textFormat: Text.PlainText
                 opacity: 0.7
+            }
+        }
+
+        // the colour of the labels on the folder tabs ("SE 01"): gold for dark folders, black for the others
+        RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+            Layout.fillWidth: true
+
+            Label {
+                text: "Label colour"
+            }
+
+            ComboBox {
+                id: colorBox
+
+                model: ["Antique gold", "Elegant black"]
+            }
+
+            Item {
+                Layout.fillWidth: true
             }
         }
 

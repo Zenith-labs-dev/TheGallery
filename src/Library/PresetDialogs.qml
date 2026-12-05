@@ -217,7 +217,8 @@ Item {
                                  .arg(pack.version)
                                  .arg(pack.date !== "" ? " of " + pack.date : "")
                                  .arg(pack.count)
-                                 .arg(pack.looks ? " Two looks: Labelled and Plain." : "")
+                                 .arg((pack.looks ? " Two looks: Labelled and Plain." : "")
+                                      + (pack.perRow > 0 ? " Opens with %1 season folders per row.".arg(pack.perRow) : ""))
                                  .arg(pack.known ? "\nThis preset was added before; adding it again changes nothing." : "")
                                : ""
                     textFormat: Text.PlainText
