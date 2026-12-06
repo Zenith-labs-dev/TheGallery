@@ -5,6 +5,10 @@
  */
 
 #include "posterstore.h"
+#include "libraries.h"
+
+#include <QHash>
+#include <QMutex>
 
 #include <memory>
 
@@ -52,7 +56,7 @@ constexpr int MAX_POSTER_SIDE = 2000;
 QNetworkRequest makeRequest(const QUrl &url)
 {
     QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader, u"haruna-library/1.0"_s);
+    request.setHeader(QNetworkRequest::UserAgentHeader, u"thegallery-library/1.0"_s);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(20000);
     return request;
@@ -81,6 +85,8 @@ PosterStore::PosterStore(QObject *parent)
     // scaling down a very large poster needs more than the default 256 MB decoding allowance
     QImageReader::setAllocationLimit(2048);
     load();
+    // the key was entered or removed in the settings
+    connect(LibrarySettings::self(), &LibrarySettings::TmdbApiKeyChanged, this, &PosterStore::tmdbKeyChanged);
 }
 
 int PosterStore::revision() const
@@ -96,7 +102,7 @@ bool PosterStore::busy() const
 QString PosterStore::dataDir()
 {
     // the app's own data folder, never the media folders
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/haruna"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery"_s;
 }
 
 QString PosterStore::key(const QString &path)
@@ -125,13 +131,46 @@ QString PosterStore::normalized(const QString &text)
     return result;
 }
 
-bool PosterStore::isMovieCategory(const QString &category)
+bool PosterStore::isMovieName(const QString &name)
 {
-    return category.contains(u"movie"_s, Qt::CaseInsensitive) || category.contains(u"film"_s, Qt::CaseInsensitive);
+    return name.contains(u"movie"_s, Qt::CaseInsensitive) || name.contains(u"film"_s, Qt::CaseInsensitive);
 }
 
 namespace
 {
+// the categories of the current library: what they are known by -> a category of movies
+QHash<QString, bool> s_categoryKinds;
+QMutex s_categoryKindsMutex;
+}
+
+void PosterStore::setCategoryKinds(const QList<Libraries::Folder> &folders)
+{
+    QMutexLocker locker(&s_categoryKindsMutex);
+    s_categoryKinds.clear();
+    for (const auto &folder : folders) {
+        s_categoryKinds.insert(Libraries::hint(folder), folder.movies);
+    }
+}
+
+bool PosterStore::isMovieCategory(const QString &category)
+{
+    {
+        // what was chosen for the category when the library was set up
+        QMutexLocker locker(&s_categoryKindsMutex);
+        const auto kind = s_categoryKinds.constFind(category);
+        if (kind != s_categoryKinds.constEnd()) {
+            return kind.value();
+        }
+    }
+    return isMovieName(category);
+}
+
+namespace
+{
+// Counts up when the app gets better at finding posters: what was not found by an earlier
+// version is looked up once more.
+constexpr int LOOKUP_VERSION = 2;
+
 // where the year of a movie is in its file name: "(1999)" if there is one, else the last
 // year that is not at the start ("Blade Runner 2049 (2017)", "Mollys Game 2017 HDRip", "2012 (2009)")
 QRegularExpressionMatch movieYearMatch(const QString &name)
@@ -265,8 +304,9 @@ void PosterStore::ensurePosters(const QVariantList &titles)
             // already cached
             continue;
         }
-        if (file.isEmpty() && entry.value(u"status"_s).toString() == u"nomatch"_s) {
+        if (file.isEmpty() && entry.value(u"status"_s).toString() == u"nomatch"_s && entry.value(u"tried"_s).toInt() >= LOOKUP_VERSION) {
             // already looked up, nothing found; "Change poster…" or "Reset" tries again
+            // (and so does a version of the app that is better at finding them: once)
             continue;
         }
         m_queuedPaths.insert(path);
@@ -321,7 +361,7 @@ void PosterStore::startNextJob()
                 return;
             }
             if (firstOk && secondOk) {
-                setEntry(job.path, QJsonObject{{u"status"_s, u"nomatch"_s}, {u"query"_s, query}});
+                setEntry(job.path, QJsonObject{{u"status"_s, u"nomatch"_s}, {u"query"_s, query}, {u"tried"_s, LOOKUP_VERSION}});
                 finishJob(job, false);
                 return;
             }
@@ -340,20 +380,33 @@ void PosterStore::startMovieJob(const Job &job)
     const auto query = movieName(fileName);
     const auto year = movieYear(fileName);
 
-    using Source = std::function<void(const SearchCallback &)>;
+    // The name as it is, then (asked only when that finds nothing) the name with words that
+    // were typed together taken apart: "Fear and Loathingin Las Vegas".
+    QStringList queries{query};
+    queries.append(unjoinedNames(query));
+
+    struct Source {
+        std::function<void(const SearchCallback &)> search;
+        QString query;
+    };
     auto sources = std::make_shared<QList<Source>>();
-    if (hasTmdbKey()) {
-        sources->append([this, query, year](const SearchCallback &callback) {
-            tmdbMovies(query, year, callback);
-        });
+    for (const auto &name : std::as_const(queries)) {
+        if (hasTmdbKey()) {
+            sources->append({[this, name, year](const SearchCallback &callback) {
+                                 tmdbMovies(name, year, callback);
+                             },
+                             name});
+        }
+        sources->append({[this, name, year](const SearchCallback &callback) {
+                             wikipediaMovies(name, year, callback);
+                         },
+                         name});
+        // iTunes allows only about 20 searches a minute: asked for what Wikipedia does not have
+        sources->append({[this, name](const SearchCallback &callback) {
+                             itunesMovies(name, callback);
+                         },
+                         name});
     }
-    sources->append([this, query, year](const SearchCallback &callback) {
-        wikipediaMovies(query, year, callback);
-    });
-    // iTunes allows only about 20 searches a minute: asked for what Wikipedia does not have
-    sources->append([this, query](const SearchCallback &callback) {
-        itunesMovies(query, callback);
-    });
 
     // what the sources before the current one gave
     struct Progress {
@@ -369,7 +422,7 @@ void PosterStore::startMovieJob(const Job &job)
             if (!progress->likely.isEmpty()) {
                 applyAutoMatch(job, progress->likely, u"doubtful"_s);
             } else if (progress->allOk) {
-                setEntry(job.path, QJsonObject{{u"status"_s, u"nomatch"_s}, {u"query"_s, query}});
+                setEntry(job.path, QJsonObject{{u"status"_s, u"nomatch"_s}, {u"query"_s, query}, {u"tried"_s, LOOKUP_VERSION}});
                 finishJob(job, false);
             } else {
                 // network problem, try again later
@@ -378,25 +431,75 @@ void PosterStore::startMovieJob(const Job &job)
             return;
         }
         const auto self = weakAsk.lock();
-        sources->at(index)([this, job, query, year, progress, self, index](bool ok, const QVariantList &candidates) {
+        const auto asked = sources->at(index).query;
+        sources->at(index).search([this, job, query, asked, year, progress, sources, self, index](bool ok, const QVariantList &candidates) {
             if (!ok) {
                 progress->allOk = false;
             }
             bool sure = false;
-            const int match = movieMatch(candidates, query, year, &sure);
+            const int match = movieMatch(candidates, asked, year, &sure);
             if (match >= 0 && sure) {
                 applyAutoMatch(job, candidates.at(match).toMap(), u"matched"_s);
                 return;
             }
-            if (match >= 0 && progress->likely.isEmpty()) {
+            // (a guess is only taken for the name as it is in the file)
+            if (match >= 0 && asked == query && progress->likely.isEmpty()) {
                 progress->likely = candidates.at(match).toMap();
             }
+            // a likely one was found for the name as it is: the taken apart names are not asked
             if (self) {
-                (*self)(index + 1);
+                const bool lastOfName = index + 1 >= sources->size() || sources->at(index + 1).query != asked;
+                (*self)(lastOfName && !progress->likely.isEmpty() ? int(sources->size()) : index + 1);
             }
         });
     };
     (*ask)(0);
+}
+
+// Names with one word that looks like two typed together taken apart: a small word (in, of,
+// the, and, ...) at the end or the start of a longer one. "Fear and Loathingin Las Vegas" ->
+// "Fear and Loathing in Las Vegas". At most four, the likeliest first.
+QStringList PosterStore::unjoinedNames(const QString &name)
+{
+    static const QStringList small = {u"in"_s, u"of"_s, u"the"_s, u"and"_s, u"to"_s, u"on"_s, u"at"_s, u"for"_s, u"is"_s, u"a"_s, u"an"_s, u"my"_s};
+    const auto words = name.split(u' ', Qt::SkipEmptyParts);
+    QStringList result;
+    const auto add = [&](int index, const QString &first, const QString &second) {
+        auto changed = words;
+        changed[index] = first + u' ' + second;
+        const auto joined = changed.join(u' ');
+        if (!result.contains(joined)) {
+            result.append(joined);
+        }
+    };
+    // the longest words first: they are the likeliest to be two
+    QList<int> order;
+    for (int i = 0; i < words.size(); ++i) {
+        order.append(i);
+    }
+    std::stable_sort(order.begin(), order.end(), [&words](int a, int b) {
+        return words.at(a).size() > words.at(b).size();
+    });
+    for (int index : std::as_const(order)) {
+        const auto word = words.at(index);
+        const auto lower = word.toLower();
+        for (const auto &part : small) {
+            // what is left must be a word of its own: four letters or more
+            if (lower.size() < part.size() + 4) {
+                continue;
+            }
+            if (part.size() >= 2 && lower.endsWith(part)) {
+                add(index, word.chopped(part.size()), word.right(part.size()));
+            }
+            if (lower.startsWith(part) && word.at(0).isUpper() && part.size() >= 2) {
+                add(index, word.left(part.size()), word.mid(part.size()));
+            }
+        }
+    }
+    if (result.size() > 4) {
+        result.resize(4);
+    }
+    return result;
 }
 
 namespace
@@ -1102,7 +1205,7 @@ void PosterStore::choosePoster(const QString &path, const QVariantMap &candidate
 void PosterStore::requestFrames(const QString &path, const QString &videoPath)
 {
     // frames are written to the app's cache folder, the video is only read
-    const auto folder = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/haruna/poster-frames"_s;
+    const auto folder = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/thegallery/poster-frames"_s;
     const auto prefix = key(path);
     QPointer self(this);
     QThreadPool::globalInstance()->start([self, path, videoPath, folder, prefix]() {

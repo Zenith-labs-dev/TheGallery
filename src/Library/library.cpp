@@ -6,6 +6,7 @@
 
 #include "library.h"
 #include "hiddenstore.h"
+#include "libraries.h"
 #include "posterstore.h"
 
 #include <algorithm>
@@ -280,7 +281,7 @@ QImage withoutWhiteSurround(const QString &filePath)
 QString categoryIcon(const QString &folderPath)
 {
     const auto key = QString::fromLatin1(QCryptographicHash::hash(folderPath.toUtf8(), QCryptographicHash::Md5).toHex());
-    const QDir dir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/haruna/category-icons"_s);
+    const QDir dir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/category-icons"_s);
     const auto files = dir.entryInfoList({key + u".*"_s}, QDir::Files);
     if (files.isEmpty()) {
         return {};
@@ -732,6 +733,18 @@ Library::Library(QObject *parent)
 {
     loadCache();
     updateVisible();
+    // another library was switched to, or its categories were changed
+    connect(Libraries::instance(), &Libraries::foldersChanged, this, [this]() {
+        m_categories.clear();
+        m_missingFolders.clear();
+        loadCache();
+        updateVisible();
+        Q_EMIT foldersChanged();
+        Q_EMIT categoriesChanged();
+        refresh();
+    });
+    // its drive was plugged in again
+    connect(Libraries::instance(), &Libraries::reconnected, this, &Library::refresh);
     // removed from the library, or brought back
     connect(HiddenStore::instance(), &HiddenStore::changed, this, [this]() {
         updateVisible();
@@ -776,7 +789,7 @@ bool Library::scanning() const
 
 QStringList Library::folders() const
 {
-    return LibrarySettings::folders();
+    return Libraries::instance()->currentFolderPaths();
 }
 
 QStringList Library::missingFolders() const
@@ -799,20 +812,31 @@ void Library::refresh()
         m_rescanQueued = true;
         return;
     }
+    auto *libraries = Libraries::instance();
+    if (libraries->hasLibrary() && !libraries->connected()) {
+        // the drive is not plugged in: what is known of it is kept as it is
+        return;
+    }
     m_scanning = true;
     Q_EMIT scanningChanged();
 
-    const auto folders = LibrarySettings::folders();
+    const auto folders = libraries->currentFolders();
+    const auto paths = libraries->currentFolderPaths();
+    const auto prefix = libraries->settingsPrefix();
+    const auto id = libraries->currentId();
     QPointer self(this);
-    QThreadPool::globalInstance()->start([self, folders]() {
-        const auto result = scan(folders);
-        QMetaObject::invokeMethod(qApp, [self, result, folders]() {
+    QThreadPool::globalInstance()->start([self, folders, paths, prefix, id]() {
+        const auto result = scan(folders, prefix);
+        QMetaObject::invokeMethod(qApp, [self, result, paths, id]() {
             if (!self) {
                 return;
             }
-            self->setResult(result);
+            // (another library was switched to meanwhile: this is not its scan)
+            if (id == Libraries::instance()->currentId() && paths == Libraries::instance()->currentFolderPaths()) {
+                self->setResult(result);
+            }
             // what was removed from the library and is gone from the drive by now is forgotten
-            HiddenStore::instance()->dropMissing(folders);
+            HiddenStore::instance()->dropMissing(paths);
             self->m_scanning = false;
             Q_EMIT self->scanningChanged();
             if (self->m_rescanQueued) {
@@ -825,41 +849,27 @@ void Library::refresh()
 
 void Library::addFolder(const QUrl &folder)
 {
-    const auto path = folder.toLocalFile();
-    auto folders = LibrarySettings::folders();
-    if (path.isEmpty() || folders.contains(path)) {
-        return;
-    }
-    folders.append(path);
-    LibrarySettings::setFolders(folders);
-    LibrarySettings::self()->save();
-    Q_EMIT foldersChanged();
-    refresh();
+    Libraries::instance()->addFolder(folder, u"library"_s);
 }
 
 void Library::removeFolder(const QString &folder)
 {
-    auto folders = LibrarySettings::folders();
-    if (folders.removeAll(folder) == 0) {
-        return;
-    }
-    LibrarySettings::setFolders(folders);
-    LibrarySettings::self()->save();
-    Q_EMIT foldersChanged();
-    refresh();
+    Libraries::instance()->removeFolder(folder);
 }
 
-Library::ScanResult Library::scan(const QStringList &folders)
+Library::ScanResult Library::scan(const QList<Libraries::Folder> &folders, const QString &settingsPrefix)
 {
     ScanResult result;
-    for (const auto &folderPath : folders) {
+    for (const auto &spec : folders) {
+        const auto folderPath = spec.path;
         const QFileInfo folder(folderPath);
         if (!folder.isDir()) {
             result.missingFolders.append(folderPath);
             continue;
         }
 
-        const bool movies = PosterStore::isMovieCategory(folder.fileName());
+        // shows or movies: as chosen when the library was set up
+        const bool movies = spec.movies;
         QVariantList titles = movies ? scanMovies(folder.absoluteFilePath()) : QVariantList{};
         const auto entries = movies ? QFileInfoList{} : foldersFirst(folder.absoluteFilePath());
         for (const auto &entry : entries) {
@@ -881,7 +891,10 @@ Library::ScanResult Library::scan(const QStringList &folders)
         }
 
         result.categories.append(QVariantMap{
-            {u"name"_s, folder.fileName()},
+            {u"name"_s, spec.name},
+            // what the poster search knows it by, and its "shows per row" is kept under
+            {u"hint"_s, Libraries::hint(spec)},
+            {u"settingsKey"_s, QString(settingsPrefix + folder.fileName())},
             {u"path"_s, folder.absoluteFilePath()},
             // the path as configured: that is what the launch script names the icon copy after
             {u"icon"_s, categoryIcon(folderPath)},
@@ -908,7 +921,7 @@ void Library::setResult(const ScanResult &result)
 QString Library::cacheFilePath()
 {
     // the app's own cache folder, never the media folders
-    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/haruna/library.json"_s;
+    return Libraries::instance()->cacheFile();
 }
 
 void Library::loadCache()
@@ -919,7 +932,7 @@ void Library::loadCache()
     }
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     // a cache made for a different set of folders is useless
-    if (root.value(u"folders"_s).toVariant().toStringList() != LibrarySettings::folders()) {
+    if (root.value(u"folders"_s).toVariant().toStringList() != Libraries::instance()->currentFolderPaths()) {
         return;
     }
     m_categories = root.value(u"categories"_s).toArray().toVariantList();
@@ -932,7 +945,7 @@ void Library::saveCache() const
         return;
     }
     QJsonObject root;
-    root.insert(u"folders"_s, QJsonArray::fromStringList(LibrarySettings::folders()));
+    root.insert(u"folders"_s, QJsonArray::fromStringList(Libraries::instance()->currentFolderPaths()));
     root.insert(u"categories"_s, QJsonArray::fromVariantList(m_categories));
     QSaveFile file(path);
     if (file.open(QIODevice::WriteOnly)) {

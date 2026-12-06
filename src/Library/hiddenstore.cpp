@@ -38,7 +38,7 @@ HiddenStore::HiddenStore()
 QString HiddenStore::filePath()
 {
     // the app's own data folder, never the media folders
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/haruna/removed-items.json"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/removed-items.json"_s;
 }
 
 void HiddenStore::load()

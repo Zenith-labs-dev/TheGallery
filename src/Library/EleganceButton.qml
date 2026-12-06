@@ -9,17 +9,21 @@ import QtQuick.Controls
 
 import org.kde.kirigami as Kirigami
 
-// The top bar's way to the Elegance page (in the library's bar and in the player's): a small
-// flat button with a diamond, lit while the page is open.
+// The top bar's way to the Presets page (in the library's bar and in the player's): a small
+// flat button with just a paintbrush, lit while the page is open.
 ToolButton {
     id: root
 
-    // the Elegance page is open
+    // the Presets page is open
     property bool selected: false
-    // only the diamond, no word
+    // (the button is always just its icon; kept for the bars that set it)
     property bool compact: false
 
-    text: root.compact ? "\u25C6" : "\u25C6  Elegance"
+    text: "Presets"
+    display: AbstractButton.IconOnly
+    icon.source: Qt.resolvedUrl("icons/presets-brush.svg")
+    // (its own greys, not tinted)
+    icon.color: "transparent"
     checked: root.selected
 
     // selected: a lit plate behind it and a fine line under it (the style's own "checked" hardly shows)
@@ -42,7 +46,7 @@ ToolButton {
     }
     focusPolicy: Qt.NoFocus
 
-    ToolTip.text: root.selected ? "Back to where you were" : "Elegance: all your presets"
+    ToolTip.text: root.selected ? "Presets: back to where you were" : "Presets"
     ToolTip.visible: hovered
     ToolTip.delay: Kirigami.Units.toolTipDelay
 }

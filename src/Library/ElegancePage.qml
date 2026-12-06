@@ -12,8 +12,8 @@ import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 
-// "Elegance": the home of all the icon presets. Every pack that was added, as tiles grouped
-// by show (the newest version first), with its switch, its show, a tip for its creator and
+// "Presets" (once named "Elegance"): the home of all the icon presets. Every pack that was added, as tiles grouped
+// by show (the newest version first), with its switch, a look at all its pictures and
 // "Share". The packs live as .zip files in ~/Haruna Presets (PresetStore.exportFolder): what
 // is put into that folder is added when this page opens.
 ScrollView {
@@ -28,17 +28,14 @@ ScrollView {
     property var groups: []
     // packs in the folder that could not be added: [ { file, error } ]
     property var problems: []
+
+    // to the show's page in the library
+    signal showRequested(categoryPath: string, showPath: string)
     readonly property int packCount: groups.reduce((sum, group) => sum + group.packs.length, 0)
 
     // the gold of the folder tab labels (TabLabel): only on the preset tiles
     readonly property color gold: "#E0B65A"
-    // the header: a soft near-black on a parchment band
-    readonly property color ink: "#1C1C1C"
-    readonly property color parchment: "#E9E2D3"
 
-    signal showRequested(categoryPath: string, showPath: string)
-    signal addRequested()
-    signal browseRequested()
 
     // reads the folder (new packs in it are added) and lists everything again
     function reload() : void {
@@ -46,14 +43,7 @@ ScrollView {
         root.groups = PresetStore.overview(root.categories)
     }
 
-    // The font of the header comes with the app (fonts/, SIL Open Font License). Should it not
-    // load, a serif of the system takes its place.
-    FontLoader {
-        id: serifFont
-
-        source: Qt.resolvedUrl("fonts/CormorantGaramond-Italic.ttf")
-    }
-
+    // the names of the shows over their presets: a serif of the system
     readonly property string fallbackSerif: {
         const have = Qt.fontFamilies()
         for (const family of ["Linux Libertine O", "EB Garamond", "Libre Baskerville", "Noto Serif", "DejaVu Serif"]) {
@@ -63,8 +53,6 @@ ScrollView {
         }
         return "serif"
     }
-    // the motto: Cormorant Garamond Italic
-    readonly property string serif: serifFont.status === FontLoader.Ready ? serifFont.font.family : fallbackSerif
 
     contentWidth: availableWidth
     onVisibleChanged: {
@@ -87,85 +75,15 @@ ScrollView {
         width: root.availableWidth - (root.sideMargin + Kirigami.Units.gridUnit) * 2
         spacing: Kirigami.Units.largeSpacing
 
-        // The header: a hairline rule with a small diamond, and under it the motto in a fine
-        // italic. Quiet and dark: the page behind it is dark, so it sits on a calm parchment
-        // band instead of the text being made lighter.
-        Rectangle {
-            implicitHeight: headerColumn.implicitHeight + Kirigami.Units.gridUnit * 2.5
-            radius: Kirigami.Units.cornerRadius
-            color: root.parchment
-            Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.gridUnit
-            Layout.bottomMargin: Kirigami.Units.largeSpacing
-
-            Column {
-                id: headerColumn
-
-                anchors.centerIn: parent
-                width: parent.width - Kirigami.Units.gridUnit * 2
-                spacing: Kirigami.Units.largeSpacing
-
-                Item {
-                    id: rule
-
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width * 0.6, Kirigami.Units.gridUnit * 14)
-                    height: 9
-                    opacity: 0.35
-
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.right: diamond.left
-                        anchors.rightMargin: 5
-                        height: 1
-                        color: root.ink
-                    }
-
-                    Rectangle {
-                        id: diamond
-
-                        anchors.centerIn: parent
-                        width: 6
-                        height: 6
-                        rotation: 45
-                        antialiasing: true
-                        color: root.ink
-                    }
-
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: diamond.right
-                        anchors.leftMargin: 5
-                        anchors.right: parent.right
-                        height: 1
-                        color: root.ink
-                    }
-                }
-
-                Text {
-                    width: parent.width
-                    text: "Elegance is a virtue"
-                    color: root.ink
-                    opacity: 0.85
-                    font.family: root.serif
-                    font.italic: true
-                    font.pixelSize: Math.max(15, Math.min(20, parent.width / 20))
-                    font.letterSpacing: 1.2
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    renderType: Text.QtRendering
-                }
-            }
-        }
-
-        // the folder the presets live in, and the ways to get more
+        // the folder the presets live in: what is put there shows up here
         Flow {
             spacing: Kirigami.Units.largeSpacing
             Layout.fillWidth: true
+            // (as the grids of the other pages start)
+            Layout.topMargin: Kirigami.Units.largeSpacing
 
             Button {
-                text: "Open folder"
+                text: "Open Presets folder"
                 icon.name: "folder-open"
                 onClicked: PresetStore.openFolder()
 
@@ -175,21 +93,13 @@ ScrollView {
             }
 
             Button {
-                text: "Add preset…"
-                icon.name: "document-import"
-                onClicked: root.addRequested()
-            }
-
-            Button {
-                text: "Browse presets"
-                icon.name: "get-hot-new-stuff"
-                onClicked: root.browseRequested()
-            }
-
-            Button {
                 text: "Reload"
                 icon.name: "view-refresh"
                 onClicked: root.reload()
+
+                ToolTip.text: "Looks into the Presets folder again"
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
             }
 
             Label {
@@ -198,6 +108,14 @@ ScrollView {
                 text: root.packCount === 1 ? "1 preset" : "%1 presets".arg(root.packCount)
                 opacity: 0.7
             }
+        }
+
+        Label {
+            text: "Got a preset .zip? Put it in your Presets folder, and it shows up here."
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            opacity: 0.6
+            Layout.fillWidth: true
         }
 
         Label {
@@ -211,7 +129,7 @@ ScrollView {
 
         Label {
             visible: root.packCount === 0
-            text: "No presets yet. Save one from a show's page with \"Save as preset\", add a .zip with \"Add preset…\", "
+            text: "No presets yet. Save one from a show's page with \"Save as preset\", "
                   + "or put preset .zip files into %1.".arg(PresetStore.exportFolder)
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
@@ -366,29 +284,33 @@ ScrollView {
                                         Layout.fillWidth: true
                                     }
 
+                                    // to the show's page; greyed out when the show is not in the library
                                     Button {
                                         text: "Open show"
-                                        visible: group.modelData.inLibrary
+                                        enabled: group.modelData.inLibrary
                                         onClicked: root.showRequested(group.modelData.categoryPath, group.modelData.showPath)
+
+                                        // (a greyed out button does not notice the mouse itself)
+                                        HoverHandler {
+                                            id: openShowHover
+                                        }
+
+                                        ToolTip.text: "Not in your library"
+                                        ToolTip.visible: !enabled && openShowHover.hovered
+                                        ToolTip.delay: 500
                                     }
 
+                                    // every picture of it, large; changes nothing
                                     Button {
-                                        text: "Share"
-                                        enabled: tile.modelData.file !== ""
-                                        onClicked: PresetStore.share(tile.modelData.id)
+                                        text: "Preview"
+                                        onClicked: previewDialog.openFor(tile.modelData)
 
-                                        ToolTip.text: tile.modelData.file !== ""
-                                                      ? "Opens the folder with %1 selected, to send it".arg(tile.modelData.file.split("/").pop())
-                                                      : "Its .zip is not in the presets folder"
+                                        ToolTip.text: "Look at all the pictures of this preset"
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 500
                                     }
                                 }
 
-                                TipButton {
-                                    link: tile.modelData.tip
-                                    Layout.alignment: Qt.AlignRight
-                                }
                             }
                         }
                     }
@@ -399,6 +321,10 @@ ScrollView {
         Item {
             implicitHeight: Kirigami.Units.gridUnit
         }
+    }
+
+    PresetPreview {
+        id: previewDialog
     }
 
     Menu {
@@ -414,13 +340,18 @@ ScrollView {
         }
 
         MenuItem {
-            text: "Share"
-            enabled: tileMenu.pack !== null && tileMenu.pack.file !== ""
-            onTriggered: PresetStore.share(tileMenu.pack.id)
+            text: "Open show"
+            enabled: tileMenu.group !== null && tileMenu.group.inLibrary
+            onTriggered: root.showRequested(tileMenu.group.categoryPath, tileMenu.group.showPath)
         }
 
         MenuItem {
-            text: "Open folder"
+            text: "Preview"
+            onTriggered: previewDialog.openFor(tileMenu.pack)
+        }
+
+        MenuItem {
+            text: "Open Presets folder"
             onTriggered: PresetStore.openFolder()
         }
 
@@ -465,7 +396,7 @@ ScrollView {
                 text: deleteDialog.pack && deleteDialog.pack.file !== ""
                       ? "Its file %1 is moved to the Trash, so you can get it back. A show that uses this preset goes back to how it was."
                         .arg(deleteDialog.pack.file.split("/").pop())
-                      : "It is removed from Haruna. A show that uses this preset goes back to how it was."
+                      : "It is removed from The Gallery. A show that uses this preset goes back to how it was."
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 opacity: 0.8

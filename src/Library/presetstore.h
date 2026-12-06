@@ -24,16 +24,15 @@ class QNetworkAccessManager;
  * Icon presets: ready-made pictures for a show and its seasons, shared as one .zip per show.
  *
  * A pack holds a small info file and the pictures:
- *   preset.json      { "haruna-preset": 1, "show", "aliases": [], "name", "creator", "tip",
+ *   preset.json      { "haruna-preset": 1, "show", "aliases": [], "name", "creator",
  *                      "date", "version", "looks": [ "labelled", "plain" ], "look": "labelled",
  *                      "labelStyle": "se", "layout": { "perRow": 4, "folderSize": 4 },
  *                      "showIcon": "show.jpg",
  *                      "seasons": [ { "number": 1, "icon": "seasons/01.png",
  *                                     "folder": "Season 1", "episodes": [ 1, 20 ] } ],
  *                      "others":  [ { "name": "Clips", "icon": "other/clips.png" } ] }
- * ("name": what the preset is called, the show's name if left out. "tip": a web address
- * where its creator can be tipped, only ever https:// and only opened by a click on the
- * button for it. "looks": the preset comes Labelled (gold labels on the folder tabs,
+ * ("name": what the preset is called, the show's name if left out. Packs made by older
+ * versions may hold a "tip" link: it is ignored. "looks": the preset comes Labelled (gold labels on the folder tabs,
  * written as "labelStyle" says: SE 01) and Plain (the same folders without labels); "look"
  * is the one it is meant to be seen in. "layout": how many season folders are in a row (4
  * or 5) and how large they are (the step of "Folder size", 1 to 12): a show opens like that
@@ -49,7 +48,7 @@ class QNetworkAccessManager;
  * like its show or one of its aliases (case, punctuation and years don't matter).
  *
  * Presets are only ever shown by the app: an added pack is copied into the app's data
- * folder (<data>/haruna/presets), and whether a show uses one is remembered there too.
+ * folder (<data>/thegallery/presets), and whether a show uses one is remembered there too.
  * Nothing is written to the media folders and no folder icon is set or changed.
  * Packs made here are saved to ~/Haruna Presets.
  */
@@ -71,7 +70,7 @@ public:
     int revision() const;
     QString exportFolder() const;
 
-    // { packs: [ { id, label, title ("Name — by Creator"), name, creator, tip, date, version } ],
+    // { packs: [ { id, label, title ("Name — by Creator"), name, creator, date, version } ],
     //   pack: id of the one picked, on }
     // of the show in the folder path, called name
     Q_INVOKABLE QVariantMap stateFor(const QString &path, const QString &name) const;
@@ -94,15 +93,11 @@ public:
     // first, last } ] } (the pictures as urls of local files; folder, first and last: the
     // season's folder name and the overall numbers of its first and last episode).
     // The pack is also added here, ready to be used. Returns { ok, file, count, error }.
-    // show.presetName: what the preset is called; tipLink: where the creator can be tipped.
-    Q_INVOKABLE QVariantMap exportPreset(const QVariantMap &show, const QString &creator, const QString &tipLink);
+    // show.presetName: what the preset is called.
+    Q_INVOKABLE QVariantMap exportPreset(const QVariantMap &show, const QString &creator);
 
     // "Name — by Creator" (the show's name where a pack has no name of its own)
     Q_INVOKABLE static QString credit(const QString &name, const QString &show, const QString &creator);
-    // the link if it is one that may be opened (a proper https:// address), else empty
-    Q_INVOKABLE static QString safeTip(const QString &link);
-    // opens a tip link in the web browser; only called from a click on its button
-    Q_INVOKABLE static bool openTip(const QString &link);
 
     // The seasons of an added pack: [ { number, folder, first, last } ], for equipping a show with it.
     Q_INVOKABLE QVariantList seasonsOf(const QString &packId) const;
@@ -125,32 +120,24 @@ public:
     Q_INVOKABLE QVariantMap syncFolder();
     // Every added pack, grouped by show (alphabetically), the newest version first:
     // [ { show, inLibrary, showPath, showName, category, categoryPath, packs: [ { id, title, name,
-    //   creator, version, date, tip, previews: [ url ], file (its .zip in the folder, or empty),
+    //   creator, version, date, previews: [ url ], file (its .zip in the folder, or empty),
     //   on, perRow } ] } ] for the library in categories.
     Q_INVOKABLE QVariantList overview(const QVariantList &categories) const;
     // the show in path uses this pack (on) or stops using it (off)
     Q_INVOKABLE void use(const QString &path, const QString &packId, bool on);
-    // opens the folder in the file manager, with the pack's .zip selected
-    Q_INVOKABLE bool share(const QString &packId);
+    // Every picture of an added pack, to look at: { labelColor ("gold" or "black"), pictures:
+    // [ { name, url, number (-1: not a numbered season), folder (false: the show's picture),
+    //   tab (where the folder's tab is, for its label) } ] }: the show's first, then the
+    // season folders in order, then the other folders. Only reads.
+    Q_INVOKABLE QVariantMap gallery(const QString &packId) const;
     Q_INVOKABLE bool openFolder() const;
     // Deletes a pack: every show that uses it stops using it (and looks as before), its .zip
     // in the folder is moved to the Trash (never deleted for good) and the app's copy of it is
     // removed. Nothing is removed if the .zip can't be moved to the Trash. Returns { ok, error }.
     Q_INVOKABLE QVariantMap remove(const QString &packId);
 
-    // Community presets. source: the address of a GitHub repository (or a folder on this
-    // computer) with an index.json: { "haruna-presets": 1, "packs": [ { "show", "aliases",
-    // "creator", "date", "version", "file": "packs/x.zip", "previews": [ "previews/x/1.png" ] } ] }
-    // Answers with indexReady: packs = [ { show, creator, date, version, previews, file,
-    // inLibrary, added } ].
-    Q_INVOKABLE void fetchIndex(const QString &source, const QVariantList &categories);
-    // downloads, checks and adds a pack of the index; answers with getFinished
-    Q_INVOKABLE void get(const QString &fileUrl);
-
 Q_SIGNALS:
     void changed();
-    void indexReady(const QVariantList &packs, const QString &error);
-    void getFinished(const QString &fileUrl, bool ok, const QString &message);
     void seasonCountsReady(const QString &showName, const QVariantList &counts);
 
 private:
@@ -160,9 +147,8 @@ private:
         QString creator;
         QString date;
         int version{1};
-        // what the preset is called (empty: like the show) and where its creator can be tipped (https, or empty)
+        // what the preset is called (empty: like the show)
         QString name;
-        QString tip;
         // "labelled" or "plain"; empty for a pack that says nothing about looks
         QString look;
         // the colour of its tab labels: "black", or empty for the antique gold
@@ -226,13 +212,9 @@ private:
     bool install(const Pack &pack, QString &error);
     // pack id -> its .zip in the folder, for the files that are there now
     QHash<QString, QString> folderFiles();
-    // a pack that came from elsewhere (a file picked or dropped, a download) gets its .zip into the folder
+    // a pack that came from elsewhere (a file dropped on the window) gets its .zip into the folder
     void keepInFolder(const Pack &pack);
     QUrl fileUrl(const QString &packId, const QString &file) const;
-    // the address the files of a source are under, invalid (and error set) if source is no good
-    static QUrl sourceBase(const QString &source, QString &error);
-    static QUrl resolved(const QUrl &base, const QString &relative);
-    void fetch(const QUrl &url, qint64 limit, const std::function<void(const QByteArray &data, const QString &error)> &callback);
 
     // id -> { show, aliases, creator, date, version, showIcon, seasons: [ { number, file, tab } ], others: [ { name, file, tab } ] }
     QJsonObject m_packs;

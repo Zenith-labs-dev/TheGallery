@@ -14,6 +14,7 @@ qt_add_executable(haruna)
 target_sources(haruna
     PRIVATE
     application.h application.cpp
+    datamove.h datamove.cpp
     lockmanager.h lockmanager.cpp
     main.cpp
     models/actionsmodel.h models/actionsmodel.cpp
@@ -190,4 +191,5 @@ if (CMAKE_SYSTEM_NAME IN_LIST DBUS_PLATFORMS)
             Haruna::Mpris
     )
 endif()
+set_target_properties(haruna PROPERTIES OUTPUT_NAME thegallery)
 install(TARGETS haruna DESTINATION ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

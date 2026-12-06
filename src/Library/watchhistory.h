@@ -18,7 +18,7 @@ class QJSEngine;
  * Remembers which episodes were played last and which ones were watched to the end.
  *
  * (The position inside an episode is kept by Haruna's own playback position database.)
- * Stored in the app's data folder, <data>/haruna/watch-history.json, never next to the videos.
+ * Stored in the app's data folder, <data>/thegallery/watch-history.json, never next to the videos.
  */
 class WatchHistory : public QObject
 {

@@ -29,7 +29,7 @@ class QJSEngine;
  * could. The source files are opened read-only. A copy that was cut short (the drive full,
  * unplugged) is left as it is and named in the log, for the user to look at.
  *
- * What was copied where is logged in the app's data folder, <data>/haruna/presets/equip-logs.
+ * What was copied where is logged in the app's data folder, <data>/thegallery/presets/equip-logs.
  */
 class PresetEquip : public QObject
 {

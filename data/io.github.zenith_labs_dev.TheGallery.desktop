@@ -1,0 +1,51 @@
+#
+# SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+[Desktop Entry]
+Name=The Gallery
+GenericName=Media Player
+GenericName[ar]=مشغّل وسائط
+GenericName[ca]=Reproductor multimèdia
+GenericName[ca@valencia]=Reproductor multimèdia
+GenericName[cs]=Přehrávač médií
+GenericName[de]=Medienwiedergabe
+GenericName[eo]=Ludilo por Aŭvidaĵoj
+GenericName[es]=Reproductor multimedia
+GenericName[eu]=Hedabide-jotzailea
+GenericName[fi]=Mediasoitin
+GenericName[fr]=Lecteur multi-média
+GenericName[gl]=Reprodutor multimedia
+GenericName[he]=נגן מדיה
+GenericName[ia]=Media Player (Reproductor de Media)
+GenericName[id]=Pemutar Media
+GenericName[it]=Lettore multimediale
+GenericName[ka]=მედიის დამკვრელი
+GenericName[ko]=미디어 재생기
+GenericName[lt]=Medijos leistuvė
+GenericName[lv]=Multivides atskaņotājs
+GenericName[nl]=Mediaspeler
+GenericName[pl]=Odtwarzacz multimedialny
+GenericName[pt_BR]=Reprodutor de mídia
+GenericName[ro]=Redare multimedia
+GenericName[ru]=Медиапроигрыватель
+GenericName[sk]=Prehrávač videa Haruna
+GenericName[sl]=Predvajalnik medijev
+GenericName[sv]=Mediaspelare
+GenericName[ta]=நிகழ்பட இயக்கி
+GenericName[tr]=Ortam Oynatıcısı
+GenericName[ug]=ۋاسىتە ياڭراتقۇچ
+GenericName[uk]=Програвач
+GenericName[zh_CN]=媒体播放器
+GenericName[zh_TW]=媒體播放器
+Comment=TV show and movie library player, based on Haruna
+Exec=thegallery %U
+Icon=io.github.zenith_labs_dev.TheGallery
+Type=Application
+Categories=Qt;KDE;AudioVideo;Player;Video;TV;
+MimeType=video/mp4;video/x-matroska;video/mpeg;video/ogg;video/quicktime;video/vnd.avi;video/mp2t;video/webm;video/x-ms-wmv;audio/aac;audio/ac3;audio/flac;audio/mp4;audio/mpeg;audio/ogg;audio/vnd.wave;audio/webm;audio/x-matroska;audio/x-mpegurl;
+X-KDE-Protocols=ftp,http,https,mms,rtmp,rtsp,sftp,srt
+Terminal=false
+StartupWMClass=thegallery

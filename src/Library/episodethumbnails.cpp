@@ -68,7 +68,7 @@ QByteArray pngText(const QString &fileName, const QByteArray &keyword)
 // the app's own cache folder
 QString ownThumbnailsDir()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/haruna/episode-thumbnails"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/thegallery/episode-thumbnails"_s;
 }
 }
 

@@ -20,7 +20,7 @@ class QJSEngine;
  * What was removed from the library ("Remove from library").
  *
  * Removing only hides a show, movie, folder, season or episode inside the app: the list is
- * stored in the app's data folder, <data>/haruna/removed-items.json. Nothing in the media
+ * stored in the app's data folder, <data>/thegallery/removed-items.json. Nothing in the media
  * folders is ever deleted, moved, renamed or written.
  */
 class HiddenStore : public QObject

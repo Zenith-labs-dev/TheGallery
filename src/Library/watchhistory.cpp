@@ -38,7 +38,7 @@ WatchHistory::WatchHistory()
 QString WatchHistory::filePath()
 {
     // the app's own data folder, never the media folders
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/haruna/watch-history.json"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/watch-history.json"_s;
 }
 
 void WatchHistory::notePlaying(const QString &path)

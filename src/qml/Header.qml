@@ -53,8 +53,6 @@ ToolBar {
             icon.name: "go-previous"
             icon.width: Tuning.values.backButtonSize
             icon.height: Tuning.values.backButtonSize
-            // the style's own padding until it is changed in the tuning panel
-            padding: Tuning.isSet("backButtonPadding") ? Tuning.values.backButtonPadding : undefined
             focusPolicy: Qt.NoFocus
             visible: !(root.Window.window as Main).libraryOpen
             display: root.isSmallSize ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon

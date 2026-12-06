@@ -12,6 +12,8 @@
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
+#include "libraries.h"
+
 /**
  * Scans the configured library folders for shows and movies.
  *
@@ -65,7 +67,7 @@ private:
         QVariantList categories;
         QStringList missingFolders;
     };
-    static ScanResult scan(const QStringList &folders);
+    static ScanResult scan(const QList<Libraries::Folder> &folders, const QString &settingsPrefix);
     static QString cacheFilePath();
     void loadCache();
     void saveCache() const;

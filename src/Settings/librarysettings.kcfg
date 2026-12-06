@@ -8,12 +8,16 @@
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
                           http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
-  <kcfgfile name="haruna/haruna.conf" />
+  <kcfgfile name="thegallery/thegallery.conf" />
   <group name="Library">
     <!-- Folders whose direct subfolders are shows/movies. Only ever read, never written to. -->
     <entry name="Folders" type="StringList"></entry>
     <!-- optional, for more poster choices in "Change poster…" -->
     <entry name="TmdbApiKey" type="String"></entry>
+    <!-- the cast on a movie's page is folded away -->
+    <entry name="MovieCastFolded" type="Bool">
+      <default>false</default>
+    </entry>
     <!-- backdrop of the library screens: plain, theater, starfield, filmstrip or livingroom -->
     <entry name="Backdrop" type="String">
       <default>theater</default>
@@ -30,15 +34,22 @@
     <entry name="SeasonTabLabelTwoDigits" type="Bool">
       <default>true</default>
     </entry>
-    <!-- icon presets: the name put into the packs made here, and where community packs are listed
-         (the address of a GitHub repository, or a folder on this computer) -->
+    <!-- icon presets: the name put into the packs made here -->
     <entry name="PresetCreator" type="String"></entry>
-    <!-- a web address (https://) where the creator can be tipped, put into the packs made here -->
-    <entry name="PresetTipLink" type="String"></entry>
-    <entry name="PresetSource" type="String"></entry>
+    <!-- the "Donate" button of the library's top bar: its address (https://); empty: the one in Links.qml -->
+    <entry name="DonationLink" type="String"></entry>
+    <!-- Amazon Associates tag, added to every link to Amazon; empty: no tag (see Shop.qml) -->
+    <entry name="AmazonTag" type="String"></entry>
     <entry name="ShowOnStartup" type="Bool">
       <default>true</default>
     </entry>
+    <!-- With a second display (the TV) connected: videos play there, full screen, in a window
+         of their own, and the library stays on the main monitor -->
+    <entry name="PlayOnSecondScreen" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- the display used for that (its name, e.g. DP-1): remembered once found -->
+    <entry name="SecondScreenName" type="String"></entry>
     <!-- Prefer English audio; subtitles off unless the audio is not English -->
     <entry name="EnglishAudioDefaults" type="Bool">
       <default>true</default>

@@ -10,73 +10,41 @@ import QtQuick
 
 import org.kde.kirigami as Kirigami
 
-// The spacings and sizes that can be tried out in the (temporary) tuning panel.
-//
-// Every value has its original (what the interface used before the panel existed). What is
-// used is, in this order: the value changed in the panel, the value locked in at the last
-// build (tuning-defaults.json), the original. Without changes nothing looks different.
+// The spacings and sizes of the library and the play bar, and the layout choices that are
+// saved: shows per row (per category), episodes per row, the season folders of a show.
 //
 // Use: Tuning.values.<key>
 QtObject {
     id: root
 
-    // key, section, label, the words at the two ends of the slider, range, step, original
-    readonly property var definitions: [
-        {key: "homeTileSize", section: "home", label: "Category tile size", low: "Smaller", high: "Bigger",
-         min: 180, max: 600, step: 10, original: Kirigami.Units.gridUnit * 20},
-        {key: "homeTileGap", section: "home", label: "Gap between tiles", low: "Tighter", high: "Looser",
-         min: 0, max: 160, step: 4, original: Kirigami.Units.gridUnit * 2},
-        {key: "homeTopOffset", section: "home", label: "Distance from top", low: "Higher", high: "Lower",
-         min: -240, max: 240, step: 8, original: 0},
-        {key: "gearSize", section: "home", label: "Gear icon size", low: "Smaller", high: "Bigger",
-         min: 12, max: 48, step: 2, original: Kirigami.Units.iconSizes.smallMedium},
-
-        {key: "gridGapX", section: "grid", label: "Gap between posters (across)", low: "Tighter", high: "Looser",
-         min: 0, max: 60, step: 2, original: Kirigami.Units.largeSpacing},
-        {key: "gridGapY", section: "grid", label: "Gap between posters (down)", low: "Tighter", high: "Looser",
-         min: 0, max: 60, step: 2, original: Kirigami.Units.largeSpacing},
-        {key: "gridTitleSize", section: "grid", label: "Title text size", low: "Smaller", high: "Bigger",
-         min: 6, max: 20, step: 0.5, original: Kirigami.Theme.defaultFont.pointSize},
-        {key: "gridTitleGap", section: "grid", label: "Space between poster and title", low: "Tighter", high: "Looser",
-         min: 0, max: 30, step: 1, original: Kirigami.Units.smallSpacing},
-        {key: "gridSideMargin", section: "grid", label: "Side margins", low: "Narrower", high: "Wider",
-         min: 0, max: 200, step: 4, original: Kirigami.Units.largeSpacing},
-
-        {key: "episodeThumbSize", section: "episodes", label: "Thumbnail size", low: "Smaller", high: "Bigger",
-         min: 160, max: 480, step: 8, original: 256},
-        {key: "episodeGap", section: "episodes", label: "Gap between thumbnails", low: "Tighter", high: "Looser",
-         min: 0, max: 60, step: 2, original: Kirigami.Units.largeSpacing},
-        {key: "episodeTextSize", section: "episodes", label: "Episode name text size", low: "Smaller", high: "Bigger",
-         min: 6, max: 20, step: 0.5, original: Kirigami.Theme.defaultFont.pointSize},
-        {key: "seasonGap", section: "episodes", label: "Gap between seasons", low: "Tighter", high: "Looser",
-         min: 0, max: 80, step: 2, original: Kirigami.Units.largeSpacing},
-
-        {key: "barExtraHeight", section: "bar", label: "Bar height", low: "Shorter", high: "Taller",
-         min: -8, max: 40, step: 2, original: 0},
-        {key: "barButtonSize", section: "bar", label: "Button size", low: "Smaller", high: "Bigger",
-         min: 12, max: 40, step: 1, original: 20},
-        {key: "barButtonGap", section: "bar", label: "Gap between buttons", low: "Tighter", high: "Looser",
-         min: 0, max: 30, step: 1, original: Kirigami.Units.smallSpacing},
-        {key: "seekThickness", section: "bar", label: "Seek bar thickness", low: "Thinner", high: "Thicker",
-         min: 2, max: 16, step: 1, original: 6},
-        {key: "barSidePadding", section: "bar", label: "Side padding", low: "Narrower", high: "Wider",
-         min: 0, max: 80, step: 2, original: Kirigami.Units.largeSpacing},
-        {key: "speedBoxWidth", section: "bar", label: "Speed box width", low: "Narrower", high: "Wider",
-         min: 30, max: 120, step: 2, original: Kirigami.Units.gridUnit * 3},
-
-        {key: "backButtonSize", section: "header", label: "Back button size", low: "Smaller", high: "Bigger",
-         min: 12, max: 40, step: 1, original: Kirigami.Units.iconSizes.smallMedium},
-        {key: "backButtonPadding", section: "header", label: "Back button padding", low: "Tighter", high: "Looser",
-         min: 0, max: 24, step: 1, original: 6},
-    ]
-
-    readonly property var sections: [
-        {key: "home", title: "Library home"},
-        {key: "grid", title: "Category and season grids"},
-        {key: "episodes", title: "Episode page"},
-        {key: "bar", title: "Play bar"},
-        {key: "header", title: "Header"},
-    ]
+    readonly property var values: ({
+        // library home
+        homeTileSize: Kirigami.Units.gridUnit * 20,
+        homeTileGap: Kirigami.Units.gridUnit * 2,
+        homeTopOffset: 0,
+        gearSize: Kirigami.Units.iconSizes.smallMedium,
+        // category and season grids
+        gridGapX: Kirigami.Units.largeSpacing,
+        gridGapY: Kirigami.Units.largeSpacing,
+        gridTitleSize: Kirigami.Theme.defaultFont.pointSize,
+        gridTitleGap: Kirigami.Units.smallSpacing,
+        gridSideMargin: Kirigami.Units.largeSpacing,
+        // episode page
+        episodeThumbSize: 256,
+        episodeGap: Kirigami.Units.largeSpacing,
+        episodeTextSize: Kirigami.Theme.defaultFont.pointSize,
+        seasonGap: Kirigami.Units.largeSpacing,
+        // play bar
+        barExtraHeight: 0,
+        barButtonSize: 20,
+        barButtonGap: Kirigami.Units.smallSpacing,
+        seekThickness: 6,
+        barSidePadding: Kirigami.Units.largeSpacing,
+        speedBoxWidth: Kirigami.Units.gridUnit * 3,
+        // header
+        backButtonSize: Kirigami.Units.iconSizes.smallMedium,
+        backButtonPadding: 6,
+    })
 
     // The category open in the library ("" on the library home), set by LibraryView.
     property string category: ""
@@ -90,7 +58,7 @@ QtObject {
         if (root.category === "") {
             return 0
         }
-        const saved = root.overrides["showsPerRow." + root.category] ?? root.locked["showsPerRow." + root.category] ?? 0
+        const saved = root.overrides["showsPerRow." + root.category] ?? 0
         return saved >= 4 && saved <= 12 ? saved : root.defaultShowsPerRow
     }
 
@@ -118,7 +86,7 @@ QtObject {
     // scale to fill the width. 0 until a number is picked: thumbnails of the size set above,
     // as many per row as fit.
     readonly property int episodesPerRow: {
-        const saved = root.overrides.episodesPerRow ?? root.locked.episodesPerRow ?? 0
+        const saved = root.overrides.episodesPerRow ?? 0
         return saved >= 3 && saved <= 12 ? saved : 0
     }
 
@@ -153,24 +121,8 @@ QtObject {
         }
     }
 
-    // key -> value changed in the panel / locked in at the last build
+    // what was saved: key -> value
     property var overrides: store.loadOverrides()
-    readonly property var locked: store.lockedDefaults()
-
-    // key -> the value in use
-    readonly property var values: {
-        const result = {}
-        for (const definition of root.definitions) {
-            result[definition.key] = root.overrides[definition.key] ?? root.locked[definition.key] ?? definition.original
-        }
-        return result
-    }
-
-    // true when the value of key was changed in the panel or locked in; used for the few
-    // things whose original is "whatever the style does"
-    function isSet(key: string) : bool {
-        return root.overrides[key] !== undefined || root.locked[key] !== undefined
-    }
 
     // Only this value changes in the saved file: everything else in it stays as it is there,
     // also what another window of the app saved since this one read it. (The whole of what
@@ -180,35 +132,6 @@ QtObject {
         const values = {}
         values[key] = value
         root.overrides = store.saveValues(values)
-    }
-
-    // back to what the section looked like before anything was changed in the panel
-    function resetSection(section: string) : void {
-        const keys = []
-        for (const definition of root.definitions) {
-            if (definition.section === section) {
-                keys.push(definition.key)
-            }
-        }
-        if (section === "episodes") {
-            keys.push("episodesPerRow")
-        }
-        if (section === "grid") {
-            // "Shows per row" of every category
-            for (const key of Object.keys(store.loadOverrides())) {
-                if (key.startsWith("showsPerRow.")) {
-                    keys.push(key)
-                }
-            }
-        }
-        root.overrides = store.removeValues(keys)
-    }
-
-    // The values in use become the defaults in the code (src/Library/tuning-defaults.json).
-    // Returns the file written, empty if that was not possible.
-    function lockIn() : string {
-        const all = Object.assign({}, root.locked, root.overrides)
-        return store.lockIn(all)
     }
 
     property TuningStore store: TuningStore {

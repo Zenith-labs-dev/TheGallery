@@ -266,7 +266,7 @@ Dialog {
                     lines.push("Folders that will be created: %1".arg(plan.newFolders.join(", ")))
                 }
                 if (!plan.writable) {
-                    lines.push("Haruna can't write to this folder (it is read-only for Haruna), so nothing can be copied here.")
+                    lines.push("The Gallery can't write to this folder (it is read-only for The Gallery), so nothing can be copied here.")
                 }
                 return lines.join("\n")
             }

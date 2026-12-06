@@ -20,6 +20,8 @@ Item {
 
     // the episode to continue with: it keeps a highlight (Muon's accent colour)
     property bool current: false
+    // the episode that is playing on the TV right now
+    property bool playing: false
     property string thumbnail: ""
     // how much of the episode was watched: 0 never started, 1 to the end
     property real progress: WatchHistory.progress(root.path)
@@ -59,17 +61,18 @@ Item {
     Kirigami.ShadowedImage {
         id: frame
 
-        readonly property bool marked: mouseArea.containsMouse || root.current
+        readonly property bool marked: mouseArea.containsMouse || root.current || root.playing
 
         width: root.thumbnailWidth
         height: Math.round(root.thumbnailWidth * 9 / 16)
         radius: Math.round(6 * root.sizeFactor)
         color: "#121212"
-        border.width: marked ? 3 : 1
-        border.color: !marked ? "#3c3c3c" : (root.current && !mouseArea.containsMouse ? "#5ad2d2" : "#ffffff")
-        shadow.size: 12
-        shadow.yOffset: 3
-        shadow.color: Qt.rgba(0, 0, 0, 0.7)
+        border.width: root.playing ? 4 : (marked ? 3 : 1)
+        border.color: !marked ? "#3c3c3c" : ((root.current || root.playing) && !mouseArea.containsMouse ? "#5ad2d2" : "#ffffff")
+        // (the playing one glows in the accent colour)
+        shadow.size: root.playing ? 22 : 12
+        shadow.yOffset: root.playing ? 0 : 3
+        shadow.color: root.playing ? Qt.rgba(0.35, 0.82, 0.82, 0.85) : Qt.rgba(0, 0, 0, 0.7)
         source: root.thumbnail
         asynchronous: true
         fillMode: Image.PreserveAspectFit
@@ -109,6 +112,7 @@ Item {
         height: fontMetrics.lineSpacing * 2
         font.pointSize: Tuning.values.episodeTextSize
         text: "%1. %2".arg(root.number).arg(root.name)
+        color: root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
         textFormat: Text.PlainText
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap

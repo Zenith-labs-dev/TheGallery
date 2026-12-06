@@ -25,12 +25,12 @@ Item {
     required property var posterUrls
 
     property int cardWidth: Kirigami.Units.gridUnit * 28
-    // a card that is not a category ("Elegance"): its name and a fine line around it in this colour
-    property color accent: "transparent"
-    readonly property bool accented: accent.a > 0
     readonly property int cornerRadius: Math.round(cardWidth * 0.028)
 
     // double-click, like opening a folder in a file manager; a single click does nothing
+    // what is playing on the TV is in this category: it glows in the accent colour
+    property bool playing: false
+
     signal activated()
 
     width: cardWidth
@@ -49,6 +49,15 @@ Item {
         Behavior on opacity {
             NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.InOutQuad }
         }
+    }
+
+    RectangularGlow {
+        anchors.fill: card
+        visible: root.playing
+        glowRadius: 18
+        spread: 0.2
+        color: Qt.rgba(0.35, 0.82, 0.82, 0.85)
+        cornerRadius: root.cornerRadius + glowRadius
     }
 
     // the card's body and its soft shadow, as around the posters
@@ -170,7 +179,7 @@ Item {
             anchors.rightMargin: Kirigami.Units.largeSpacing
             text: root.name
             textFormat: Text.PlainText
-            color: root.accented ? root.accent : "#ffffff"
+            color: "#ffffff"
             font.pixelSize: Math.max(14, Math.round(root.height * 0.17))
             font.bold: true
             horizontalAlignment: Text.AlignHCenter
@@ -183,8 +192,8 @@ Item {
         anchors.fill: card
         radius: root.cornerRadius
         color: "transparent"
-        border.width: 1
-        border.color: "#3c3c3c"
+        border.width: root.playing ? 4 : 1
+        border.color: root.playing ? "#5ad2d2" : "#3c3c3c"
     }
 
     MouseArea {
@@ -193,14 +202,5 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         onDoubleClicked: root.activated()
-    }
-
-    Rectangle {
-        anchors.fill: card
-        visible: root.accented
-        radius: root.cornerRadius
-        color: "transparent"
-        border.width: 1
-        border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.75)
     }
 }

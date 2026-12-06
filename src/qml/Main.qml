@@ -57,12 +57,128 @@ ApplicationWindow {
         if (!libraryView.navigationAllowed()) {
             return
         }
+        if (appWindow.tvMode) {
+            // the library is on the monitor: it goes to the Elegance page, the TV plays on
+            libraryView.openElegance(false)
+            libraryWindow.raise()
+            return
+        }
         appWindow.pausedBeforeElegance = mpv.pause
         appWindow.showLibrary()
         libraryView.openElegance(true)
     }
 
+    // ---- playing on the TV ----
+    // With a second display connected, this window is the player: it is hidden until something
+    // plays, then shows full screen on the TV. The library is in a window of its own on the
+    // main monitor (libraryWindow) and stays there. With one display everything is in this
+    // window, as before.
+    // the TV: the display remembered for it if it is connected, else the first one that is not
+    // the main monitor; null with one display, or with "Play on the TV" switched off
+    readonly property var tvScreen: {
+        const screens = Application.screens
+        if (!LibrarySettings.playOnSecondScreen || screens.length < 2) {
+            return null
+        }
+        for (let i = 0; i < screens.length; i++) {
+            if (screens[i].name === LibrarySettings.secondScreenName) {
+                return screens[i]
+            }
+        }
+        return screens[1]
+    }
+    // where the library goes: the main monitor, or another display if that one is the TV
+    readonly property var monitorScreen: {
+        const screens = Application.screens
+        for (let i = 0; i < screens.length; i++) {
+            if (appWindow.tvScreen === null || screens[i].name !== appWindow.tvScreen.name) {
+                return screens[i]
+            }
+        }
+        return null
+    }
+    readonly property bool tvMode: tvScreen !== null
+    // the player window was put on the TV
+    property bool onTv: false
+    // something is playing (or paused) on the TV: it glows in the library
+    readonly property bool tvPlaying: tvMode && appWindow.visible && !libraryOpen && mpv.currentUrl.toString() !== ""
+    // played from the library before the player was ready (it is, once its window has shown)
+    property string pendingTvPath: ""
+
+    function showOnTv() : void {
+        if (!appWindow.tvMode || (appWindow.visible && appWindow.onTv)) {
+            return
+        }
+        appWindow.screen = appWindow.tvScreen
+        appWindow.x = appWindow.tvScreen.virtualX
+        appWindow.y = appWindow.tvScreen.virtualY
+        appWindow.width = appWindow.tvScreen.width
+        appWindow.height = appWindow.tvScreen.height
+        appWindow.showFullScreen()
+        appWindow.onTv = true
+    }
+
+    // Closing the player on the TV: playback stops, the library stays.
+    function closeTvPlayer() : void {
+        mpv.rememberProgressNow()
+        mpv.stop()
+        appWindow.pendingTvPath = ""
+        appWindow.libraryOpen = true
+        appWindow.hide()
+    }
+
+    onTvScreenChanged: {
+        // the TV is remembered
+        if (appWindow.tvScreen !== null && appWindow.tvScreen.name !== LibrarySettings.secondScreenName) {
+            LibrarySettings.secondScreenName = appWindow.tvScreen.name
+            LibrarySettings.save()
+        }
+        // (another display was chosen for it while something plays)
+        if (appWindow.tvMode && appWindow.visible && appWindow.onTv) {
+            appWindow.onTv = false
+            appWindow.showOnTv()
+            libraryWindow.showOnMonitor()
+        }
+    }
+
+    onTvModeChanged: {
+        if (appWindow.tvMode) {
+            // a TV was connected: the library moves to its own window, the video to the TV
+            libraryWindow.showOnMonitor()
+            if (appWindow.libraryOpen) {
+                appWindow.hide()
+            } else {
+                appWindow.showOnTv()
+            }
+        } else {
+            // the TV is gone: one window again. What was playing plays on in it.
+            libraryWindow.hide()
+            appWindow.onTv = false
+            if (!appWindow.visible) {
+                appWindow.showMaximized()
+            }
+        }
+    }
+
+    // "Change drive…" in the settings: the page for it is in the library
+    Connections {
+        target: Libraries
+        function onSetupRequested() {
+            if (!appWindow.tvMode && !appWindow.libraryOpen) {
+                appWindow.showLibrary()
+            }
+            const window = appWindow.tvMode ? libraryWindow : appWindow
+            window.raise()
+            window.requestActivate()
+        }
+    }
+
     function showLibrary() : void {
+        if (appWindow.tvMode) {
+            // (on the TV there is no library to go back to: the player closes)
+            appWindow.closeTvPlayer()
+            return
+        }
         // so the episode's progress line is up to date when its page appears
         mpv.rememberProgressNow()
         mpv.pause = true
@@ -93,6 +209,14 @@ ApplicationWindow {
 
     function playFromLibrary(path: string) : void {
         appWindow.libraryOpen = false
+        if (appWindow.tvMode) {
+            appWindow.showOnTv()
+            if (!mpv.isReady) {
+                // (the player can't show video before its window has: it plays as soon as it is ready)
+                appWindow.pendingTvPath = path
+                return
+            }
+        }
         appWindow.openFile(path, RecentFilesModel.OpenedFrom.Other)
         mpv.focus = true
     }
@@ -101,8 +225,9 @@ ApplicationWindow {
         if (!playlist.isReady || !mpv.isReady) {
             return
         }
-        if (appWindow.libraryOpen && CommandLineOptions.startupUrls.length === 0) {
+        if ((appWindow.libraryOpen || LibrarySettings.showOnStartup) && CommandLineOptions.startupUrls.length === 0) {
             // starting on the library home screen, nothing should start playing behind it
+            // (with the library in its own window the player is only ready once something plays)
             return
         }
         playlist.manager.initialize(CommandLineOptions.startupUrls)
@@ -156,10 +281,11 @@ ApplicationWindow {
 
     objectName: "HarunaMainWindow"
 
-    visible: true
+    // (with a TV connected the window stays hidden until something plays)
+    visible: !(appWindow.tvMode && appWindow.libraryOpen)
     title: appWindow.libraryOpen
            ? KI18n.i18nc("@title:window", "Library")
-           : mpv.mediaTitle || KI18n.i18nc("@title:window", "Haruna")
+           : mpv.mediaTitle || "The Gallery"
     width: 1000
     height: 600
     minimumWidth: 400
@@ -173,7 +299,18 @@ ApplicationWindow {
         const hasCommandLineFile = HarunaApp.url(0).toString() !== ""
         const hasLastPlayedFile = GeneralSettings.lastPlayedFile !== ""
         const hasFileToOpen = hasCommandLineFile || (PlaybackSettings.openLastPlayedFile && hasLastPlayedFile)
-        if (GeneralSettings.fullscreenOnStartUp && hasFileToOpen) {
+        // (from here on the window is shown and hidden by hand)
+        appWindow.visible = !(appWindow.tvMode && appWindow.libraryOpen)
+        if (appWindow.tvMode) {
+            if (appWindow.tvScreen !== null && appWindow.tvScreen.name !== LibrarySettings.secondScreenName) {
+                LibrarySettings.secondScreenName = appWindow.tvScreen.name
+                LibrarySettings.save()
+            }
+            libraryWindow.showOnMonitor()
+            if (!appWindow.libraryOpen) {
+                appWindow.showOnTv()
+            }
+        } else if (GeneralSettings.fullscreenOnStartUp && hasFileToOpen) {
             toggleFullScreen()
         } else if (appWindow.libraryOpen) {
             // starting on the library home screen: always maximised (the panel stays visible),
@@ -207,7 +344,13 @@ ApplicationWindow {
         }
     }
 
-    onClosing: {
+    onClosing: function(close) {
+        if (appWindow.tvMode) {
+            // the player on the TV: closing it stops playback, the library stays open
+            close.accepted = false
+            appWindow.closeTvPlayer()
+            return
+        }
         const settingsWindow = settingsLoader.item as Window
         const sortConfigWindow = playlist.advancedSortWindow.item as Kirigami.ApplicationWindow
         settingsWindow?.close()
@@ -287,6 +430,12 @@ ApplicationWindow {
         onIsReadyChanged: {
             osd.active = true
             appWindow.initPlaylist()
+            if (mpv.isReady && appWindow.pendingTvPath !== "") {
+                const path = appWindow.pendingTvPath
+                appWindow.pendingTvPath = ""
+                appWindow.openFile(path, RecentFilesModel.OpenedFrom.Other)
+                mpv.focus = true
+            }
         }
 
         Osd {
@@ -430,10 +579,20 @@ ApplicationWindow {
     LibraryView {
         id: libraryView
 
+        // with a TV connected the library is in its own window, on the main monitor
+        parent: appWindow.tvMode ? libraryWindow.contentItem : appWindow.contentItem
         anchors.fill: parent
         z: 50
-        visible: appWindow.libraryOpen
+        visible: appWindow.tvMode || appWindow.libraryOpen
+        // what the TV plays: it glows in the library
+        nowPlayingUrl: appWindow.tvPlaying ? mpv.currentUrl.toString() : ""
         onPlayRequested: function(path) {
+            appWindow.playFromLibrary(path)
+        }
+        // a movie's page: where it stopped, and playing it from the beginning instead
+        positionOf: path => PlaybackSettings.restoreFilePosition ? mpv.savedPositionOf(path) : 0
+        onPlayFromStartRequested: function(path) {
+            mpv.forgetPositionOf(path)
             appWindow.playFromLibrary(path)
         }
         onSettingsRequested: HarunaApp.actions.configureAction.trigger()
@@ -453,17 +612,33 @@ ApplicationWindow {
         }
     }
 
-    // TEMPORARY: opens the spacing tuning panel
-    Shortcut {
-        sequence: "Ctrl+Shift+T"
-        context: Qt.ApplicationShortcut
-        onActivated: libraryView.openTuningPanel()
-    }
+    // The library's own window, on the main monitor, while there is a TV to play on.
+    ApplicationWindow {
+        id: libraryWindow
 
-    Connections {
-        target: settingsLoader
-        function onTuningPanelRequested() {
-            libraryView.openTuningPanel()
+        function showOnMonitor() : void {
+            if (appWindow.monitorScreen !== null) {
+                libraryWindow.screen = appWindow.monitorScreen
+                libraryWindow.x = appWindow.monitorScreen.virtualX
+                libraryWindow.y = appWindow.monitorScreen.virtualY
+            }
+            libraryWindow.showMaximized()
+        }
+
+        // (a window of its own, not one that belongs to the player's)
+        transientParent: null
+        visible: false
+        title: KI18n.i18nc("@title:window", "Library")
+        width: 1000
+        height: 600
+        minimumWidth: 400
+        minimumHeight: 200
+        color: Kirigami.Theme.backgroundColor
+
+        // closing the library closes Haruna
+        onClosing: {
+            mpv.rememberProgressNow()
+            Qt.quit()
         }
     }
 
@@ -681,6 +856,7 @@ ApplicationWindow {
             // a file opened any other way (open dialog, drag & drop, another app) shows the player
             if (mpv.currentUrl.toString() !== "") {
                 appWindow.libraryOpen = false
+                appWindow.showOnTv()
             }
         }
         function onPauseChanged() {

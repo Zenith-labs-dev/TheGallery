@@ -29,8 +29,8 @@ ActionsModel::ActionsModel(QObject *parent)
     m_actions << action;
 
     action.name = u"aboutHarunaAction"_s;
-    action.text = i18nc("@action", "About Haruna");
-    action.iconName = u"haruna"_s;
+    action.text = u"About The Gallery"_s;
+    action.iconName = u"io.github.zenith_labs_dev.TheGallery"_s;
     action.defaultShortcut = Qt::Key_F1;
     action.shortcut = getShortcut(action.name, action.defaultShortcut);
     action.description = QString{};

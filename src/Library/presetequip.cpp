@@ -525,7 +525,7 @@ void PresetEquip::copy(const QVariantMap &plan, const QString &targetDir, const 
         jobs.append(job);
     }
 
-    const auto logDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/haruna/presets/equip-logs"_s;
+    const auto logDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/presets/equip-logs"_s;
     QDir().mkpath(logDir);
     const auto logPath = u"%1/equip-%2.log"_s.arg(logDir, QDateTime::currentDateTime().toString(u"yyyy-MM-dd_HH-mm-ss"_s));
 

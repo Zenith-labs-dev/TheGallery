@@ -1,15 +1,12 @@
 # SPDX-FileCopyrightText: 2022 George Florea Bănuș <georgefb899@gmail.com>
 # SPDX-License-Identifier: CC0-1.0
-app-id: org.kde.haruna
+app-id: io.github.zenith_labs_dev.TheGallery
 runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
-command: haruna
-rename-icon: haruna
-copy-icon: true
+command: thegallery
 tags:
   - nightly
-desktop-file-name-suffix: ' (Nightly)'
 finish-args:
   - --share=ipc
   - --share=network
@@ -17,16 +14,18 @@ finish-args:
   - --socket=wayland
   - --socket=pulseaudio
   - --device=dri
+  # the library drives and folders are found here: read-only, never grant write access
   - --filesystem=host:ro
-  # media library drive: read-only, never grant write access
   - --filesystem=home
   # the file manager's thumbnail cache: episode thumbnails are read from it, never written
   - --filesystem=~/.cache/thumbnails:ro
+  # the folders the app had when it was called Haruna: read once, to copy from, never written
+  - --filesystem=~/.var/app/org.kde.haruna:ro
   - --filesystem=xdg-run/pipewire-0:ro
   - --filesystem=xdg-data/Trash
   - --talk-name=org.freedesktop.ScreenSaver
   - --talk-name=org.freedesktop.FileManager1
-  - --own-name=org.mpris.MediaPlayer2.haruna
+  - --own-name=org.mpris.MediaPlayer2.thegallery
   - --system-talk-name=org.freedesktop.UDisks2
 cleanup:
   - '*.a'

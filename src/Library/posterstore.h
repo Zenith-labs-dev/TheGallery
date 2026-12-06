@@ -10,6 +10,8 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
+
+#include "libraries.h"
 #include <QQueue>
 #include <QSet>
 #include <QUrl>
@@ -59,11 +61,17 @@ public:
     Q_INVOKABLE static QString cleanName(const QString &folderName, bool keepYears = false);
     // A library folder named "Movies" (or "Films") holds movies instead of shows.
     Q_INVOKABLE static bool isMovieCategory(const QString &category);
+    // by its name alone: "Movies", "Films"
+    static bool isMovieName(const QString &name);
+    // the categories of the current library, and which of them are movies
+    static void setCategoryKinds(const QList<Libraries::Folder> &folders);
     // The title of a movie from its file name: "2. Airplane II - The Sequel (1982)" -> "Airplane II - The Sequel",
     // "Mollys.Game.2017.HDRip.XviD" -> "Mollys Game", "Blade Runner 2049 (2017)" -> "Blade Runner 2049"
     static QString movieName(const QString &fileName);
     // its year ("1982", "2017"), empty if the name has none
     static QString movieYear(const QString &fileName);
+    // name with a word that looks like two typed together taken apart, see the .cpp
+    static QStringList unjoinedNames(const QString &name);
 
     // titles: list of { path, name, category }; looks up posters for the ones that have none yet
     Q_INVOKABLE void ensurePosters(const QVariantList &titles);

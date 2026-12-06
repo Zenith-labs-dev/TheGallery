@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>The Gallery (small sizes)</title>
+  <defs>
+    <clipPath id="glass"><rect x="80" y="56" width="352" height="276" rx="44"/></clipPath>
+  </defs>
+  <rect x="32" y="16" width="448" height="356" rx="64" fill="#8c8c92"/>
+  <rect x="48" y="32" width="416" height="324" rx="52" fill="#151517"/>
+  <g clip-path="url(#glass)">
+    <rect x="80" y="56" width="352" height="276" fill="#85878a"/>
+    <rect x="80" y="56" width="88" height="92" fill="#f6f6f6"/>
+    <rect x="256" y="56" width="88" height="92" fill="#2a2b2d"/>
+    <rect x="80" y="148" width="88" height="92" fill="#2a2b2d"/>
+    <rect x="256" y="148" width="88" height="92" fill="#f6f6f6"/>
+    <rect x="344" y="148" width="88" height="92" fill="#f6f6f6"/>
+    <rect x="168" y="240" width="88" height="92" fill="#2a2b2d"/>
+    <rect x="344" y="240" width="88" height="92" fill="#f6f6f6"/>
+  </g>
+  <rect x="8" y="392" width="496" height="104" rx="30" fill="#8c8c92"/>
+  <rect x="24" y="408" width="464" height="72" rx="18" fill="#151517"/>
+  <rect x="64" y="430" width="240" height="28" rx="8" fill="#000000"/>
+  <circle cx="416" cy="444" r="28" fill="#5ad2d2"/>
+</svg>

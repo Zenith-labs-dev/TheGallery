@@ -51,7 +51,7 @@ Item {
                : root.width
 
         state: root.footerState
-        // "Bar height" of the tuning panel adds to (or takes from) the space above and below
+        // the space above and below
         topPadding: Math.max(0, Kirigami.Units.mediumSpacing + Tuning.values.barExtraHeight / 2)
         bottomPadding: Math.max(0, Kirigami.Units.smallSpacing + Tuning.values.barExtraHeight / 2)
         leftPadding: Tuning.values.barSidePadding

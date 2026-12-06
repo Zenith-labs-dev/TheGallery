@@ -60,7 +60,7 @@ IntroStore::~IntroStore()
 QString IntroStore::dataDir()
 {
     // the app's own data folder, never the media folders
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/haruna/intros"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/intros"_s;
 }
 
 QString IntroStore::seasonKey(const QStringList &episodes, const QString &seasonName)
@@ -314,9 +314,9 @@ void IntroStore::startNext()
     }
     m_running = m_jobs.takeFirst();
 
-    QStringList arguments{u"-n"_s, u"19"_s, u"ionice"_s, u"-c"_s, u"3"_s, u"haruna-introscan"_s,
+    QStringList arguments{u"-n"_s, u"19"_s, u"ionice"_s, u"-c"_s, u"3"_s, u"thegallery-introscan"_s,
                           u"--out"_s, dataDir() + u'/' + m_running.key + u".json"_s,
-                          u"--cache"_s, QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/haruna/fingerprints"_s};
+                          u"--cache"_s, QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/thegallery/fingerprints"_s};
     const auto marks = m_marks.value(m_running.key).toObject();
     const auto intro = marks.value(u"intro"_s).toObject();
     const int introIndex = m_running.episodes.indexOf(intro.value(u"episode"_s).toString());

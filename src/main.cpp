@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QIcon>
+#include <QMessageBox>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -19,6 +20,7 @@
 #include <KDSingleApplication>
 
 #include "application.h"
+#include "datamove.h"
 #include "generalsettings.h"
 #include "thumbnailimageprovider.h"
 
@@ -39,9 +41,9 @@ int main(int argc, char *argv[])
     qSetMessagePattern(u"%{function}() : %{message}\n"_s);
 
     QApplication::setOrganizationName(u"KDE"_s);
-    QApplication::setApplicationName(u"Haruna"_s);
+    QApplication::setApplicationName(u"The Gallery"_s);
     QApplication::setOrganizationDomain(u"kde.org"_s);
-    QApplication::setApplicationDisplayName(u"Haruna - Media Player"_s);
+    QApplication::setApplicationDisplayName(u"The Gallery"_s);
     QApplication::setApplicationVersion(Application::version());
 
     // required by mpv
@@ -50,12 +52,27 @@ int main(int argc, char *argv[])
     QIcon::setFallbackThemeName(u"breeze"_s);
 
     QApplication qApplication(argc, argv);
-    QApplication::setWindowIcon(QIcon::fromTheme(u"haruna"_s));
+    QApplication::setWindowIcon(QIcon::fromTheme(u"io.github.zenith_labs_dev.TheGallery"_s));
 
     bool handledByQPT = INITIAL_STYLE != QQuickStyle::name();
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE") && !handledByQPT) {
         QQuickStyle::setStyle(u"org.kde.desktop"_s);
         QQuickStyle::setFallbackStyle(u"Fusion"_s);
+    }
+
+    // what the app had when it was still called Haruna comes along, before anything is read
+    QString moveError;
+    while (!DataMove::run(&moveError)) {
+        QMessageBox box(QMessageBox::Warning,
+                        u"The Gallery"_s,
+                        u"Your settings and library data from Haruna could not be copied over."_s,
+                        QMessageBox::Retry | QMessageBox::Close);
+        box.setInformativeText(moveError + u"\n\nNothing was changed or lost: the Haruna folders are as they were. "
+                                           "Close every Haruna window, then try again."_s);
+        if (box.exec() != QMessageBox::Retry) {
+            return EXIT_FAILURE;
+        }
+        moveError.clear();
     }
 
     auto *application = Application::instance();

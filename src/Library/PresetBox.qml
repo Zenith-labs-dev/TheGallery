@@ -42,9 +42,8 @@ Row {
         return root.path === "" || PresetStore.revision < 0 ? {packs: [], pack: "", on: false} : PresetStore.stateFor(root.path, root.name)
     }
     readonly property bool hasPresets: state.packs.length > 0
-    // the preset that is picked: { id, label, title ("Name — by Creator"), tip, ... }, null without one
+    // the preset that is picked: { id, label, title ("Name — by Creator"), ... }, null without one
     readonly property var picked: state.packs.find(pack => pack.id === state.pack) ?? null
-    readonly property string tip: picked ? picked.tip : ""
     readonly property bool on: state.on
 
     spacing: root.compact ? 7 : 10
@@ -184,39 +183,6 @@ Row {
         }
     }
 
-    // the pack has a tip link: a click opens it in the web browser (https only, see PresetStore.safeTip)
-    Rectangle {
-        visible: root.tip !== "" && !root.collapsed
-        anchors.verticalCenter: parent.verticalCenter
-        width: tipLabel.implicitWidth + 16
-        height: 18
-        color: tipMouseArea.containsMouse ? Qt.rgba(224 / 255, 182 / 255, 90 / 255, 60 / 255) : "transparent"
-        border.width: 1
-        border.color: "#e0b65a"
-
-        Label {
-            id: tipLabel
-
-            anchors.centerIn: parent
-            text: root.compact ? "♥ Tip" : "♥ Tip the creator"
-            color: "#e0b65a"
-            font.pixelSize: 11
-        }
-
-        MouseArea {
-            id: tipMouseArea
-
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.ArrowCursor
-            onClicked: PresetStore.openTip(root.tip)
-        }
-
-        ToolTip.text: "Tip the creator: opens %1 in your web browser".arg(root.tip)
-        ToolTip.visible: tipMouseArea.containsMouse
-        ToolTip.delay: 500
-    }
-
     // copies episode files into the season folders of the preset (a list is shown first)
     Rectangle {
         visible: root.canEquip && !root.collapsed
@@ -336,13 +302,6 @@ Row {
                 visible: root.picked !== null && root.state.packs.length === 1
                 height: visible ? implicitHeight : 0
                 enabled: false
-            }
-
-            MenuItem {
-                text: "Tip the creator"
-                visible: root.tip !== ""
-                height: visible ? implicitHeight : 0
-                onTriggered: PresetStore.openTip(root.tip)
             }
 
             MenuItem {

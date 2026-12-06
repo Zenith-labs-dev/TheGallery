@@ -24,6 +24,9 @@ class MpvItem : public MpvAbstractItem
 public:
     // saves how far playback is right now (also done every few seconds while playing)
     Q_INVOKABLE void rememberProgressNow();
+    // where playback of a file stopped, in seconds (0: nowhere), and forgetting it: for a movie's page
+    Q_INVOKABLE double savedPositionOf(const QString &path) const;
+    Q_INVOKABLE void forgetPositionOf(const QString &path);
 
 public:
     explicit MpvItem(QQuickItem *parent = nullptr);

@@ -45,7 +45,6 @@ namespace
 constexpr qint64 MAX_ZIP_SIZE = 150 * 1024 * 1024;
 constexpr qint64 MAX_PICTURE_SIZE = 20 * 1024 * 1024;
 constexpr qint64 MAX_INFO_SIZE = 1024 * 1024;
-constexpr qint64 MAX_INDEX_SIZE = 4 * 1024 * 1024;
 constexpr int MAX_PICTURES = 400;
 constexpr int MAX_PICTURE_SIDE = 8192;
 
@@ -144,7 +143,7 @@ PresetStore::PresetStore()
 QString PresetStore::dataDir()
 {
     // the app's own data folder, never the media folders
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/haruna/presets"_s;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/presets"_s;
 }
 
 QString PresetStore::exportFolder() const
@@ -154,7 +153,9 @@ QString PresetStore::exportFolder() const
     if (!other.isEmpty() && QDir::isAbsolutePath(other)) {
         return QDir::cleanPath(other);
     }
-    return QDir::homePath() + u"/Haruna Presets"_s;
+    // (the folder from when the app was called Haruna is kept in use: nothing in it is moved)
+    const auto before = QDir::homePath() + u"/Haruna Presets"_s;
+    return QDir(before).exists() ? before : QDir::homePath() + u"/The Gallery Presets"_s;
 }
 
 int PresetStore::revision() const
@@ -315,25 +316,6 @@ QString PresetStore::credit(const QString &name, const QString &show, const QStr
     return creator.isEmpty() ? shownName : u"%1 — by %2"_s.arg(shownName, creator);
 }
 
-QString PresetStore::safeTip(const QString &link)
-{
-    const auto text = link.trimmed();
-    if (text.size() > 500 || !text.startsWith(u"https://"_s)) {
-        return {};
-    }
-    const QUrl url(text, QUrl::StrictMode);
-    if (!url.isValid() || url.scheme() != u"https"_s || url.host().isEmpty() || !url.userInfo().isEmpty()) {
-        return {};
-    }
-    return url.toString(QUrl::FullyEncoded);
-}
-
-bool PresetStore::openTip(const QString &link)
-{
-    const auto safe = safeTip(link);
-    return !safe.isEmpty() && QDesktopServices::openUrl(QUrl(safe));
-}
-
 QVariantMap PresetStore::stateFor(const QString &path, const QString &name) const
 {
     const auto ids = packsFor(name);
@@ -347,7 +329,6 @@ QVariantMap PresetStore::stateFor(const QString &path, const QString &name) cons
             {u"label"_s, u"%1 · v%2"_s.arg(title).arg(pack.value(u"version"_s).toInt())},
             {u"title"_s, title},
             {u"name"_s, pack.value(u"name"_s).toString()},
-            {u"tip"_s, safeTip(pack.value(u"tip"_s).toString())},
             {u"creator"_s, creator},
             {u"date"_s, pack.value(u"date"_s).toString()},
             {u"version"_s, pack.value(u"version"_s).toInt()},
@@ -401,6 +382,51 @@ QUrl PresetStore::fileUrl(const QString &packId, const QString &file) const
     }
     const auto path = u"%1/packs/%2/%3"_s.arg(dataDir(), packId, file);
     return QFile::exists(path) ? QUrl::fromLocalFile(path) : QUrl{};
+}
+
+QVariantMap PresetStore::gallery(const QString &packId) const
+{
+    const auto pack = m_packs.value(packId).toObject();
+    QVariantList pictures;
+    const auto showIcon = fileUrl(packId, pack.value(u"showIcon"_s).toString());
+    if (showIcon.isValid()) {
+        pictures.append(QVariantMap{{u"name"_s, u"Show icon"_s}, {u"url"_s, showIcon.toString()}, {u"number"_s, -1}, {u"folder"_s, false}});
+    }
+    const auto seasons = pack.value(u"seasons"_s).toArray();
+    for (const auto &value : seasons) {
+        const auto season = value.toObject();
+        const auto url = fileUrl(packId, season.value(u"file"_s).toString());
+        if (!url.isValid()) {
+            continue;
+        }
+        const int number = season.value(u"number"_s).toInt();
+        const auto folder = season.value(u"folder"_s).toString();
+        pictures.append(QVariantMap{
+            {u"name"_s, folder.isEmpty() ? seasonLabel(number) : folder},
+            {u"url"_s, url.toString()},
+            {u"number"_s, number},
+            {u"folder"_s, true},
+            {u"tab"_s, season.value(u"tab"_s).toObject().toVariantMap()},
+        });
+    }
+    const auto others = pack.value(u"others"_s).toArray();
+    for (const auto &value : others) {
+        const auto other = value.toObject();
+        const auto url = fileUrl(packId, other.value(u"file"_s).toString());
+        if (url.isValid()) {
+            pictures.append(QVariantMap{
+                {u"name"_s, other.value(u"name"_s).toString()},
+                {u"url"_s, url.toString()},
+                {u"number"_s, -1},
+                {u"folder"_s, true},
+                {u"tab"_s, other.value(u"tab"_s).toObject().toVariantMap()},
+            });
+        }
+    }
+    return QVariantMap{
+        {u"pictures"_s, pictures},
+        {u"labelColor"_s, pack.value(u"labelColor"_s).toString() == u"black"_s ? u"black"_s : u"gold"_s},
+    };
 }
 
 QString PresetStore::showIcon(const QString &path) const
@@ -532,7 +558,7 @@ void PresetStore::fetchSeasonCounts(const QString &showName)
     });
 }
 
-QVariantMap PresetStore::exportPreset(const QVariantMap &show, const QString &creator, const QString &tipLink)
+QVariantMap PresetStore::exportPreset(const QVariantMap &show, const QString &creator)
 {
     const auto fail = [](const QString &error) {
         return QVariantMap{{u"ok"_s, false}, {u"error"_s, error}};
@@ -571,16 +597,12 @@ QVariantMap PresetStore::exportPreset(const QVariantMap &show, const QString &cr
         }
     }
     info.insert(u"aliases"_s, QJsonArray::fromStringList(aliases));
-    // what the preset is called, who made it and where they can be tipped: these travel with the pack
+    // what the preset is called, and who made it: these travel with the pack
     const auto presetName = show.value(u"presetName"_s).toString().simplified().left(120);
     if (!presetName.isEmpty() && presetName != name) {
         info.insert(u"name"_s, presetName);
     }
     info.insert(u"creator"_s, creator.trimmed());
-    const auto tip = safeTip(tipLink);
-    if (!tip.isEmpty()) {
-        info.insert(u"tip"_s, tip);
-    }
     // its two looks: Labelled (gold "SE 01" on the folder tabs), the one it is meant to be seen in, and Plain
     info.insert(u"looks"_s, QJsonArray{u"labelled"_s, u"plain"_s});
     info.insert(u"look"_s, u"labelled"_s);
@@ -777,7 +799,7 @@ bool PresetStore::readPack(const QByteArray &zipData, Pack &pack, QString &error
         return false;
     }
     if (info.value(u"haruna-preset"_s).toInt() > 1) {
-        error = u"This preset was made with a newer version of Haruna."_s;
+        error = u"This preset was made with a newer version of The Gallery."_s;
         return false;
     }
     pack.show = info.value(u"show"_s).toString().simplified().left(200);
@@ -795,7 +817,6 @@ bool PresetStore::readPack(const QByteArray &zipData, Pack &pack, QString &error
     pack.creator = info.value(u"creator"_s).toString().simplified().left(100);
     pack.name = info.value(u"name"_s).toString().simplified().left(120);
     // (a link that is not a proper https:// address is dropped)
-    pack.tip = safeTip(info.value(u"tip"_s).toString());
     const auto look = info.value(u"look"_s).toString();
     pack.look = look == u"plain"_s || look == u"labelled"_s ? look : QString{};
     pack.labelColor = info.value(u"labelColor"_s).toString() == u"black"_s ? u"black"_s : QString{};
@@ -972,7 +993,6 @@ QVariantMap PresetStore::describe(const Pack &pack, const QVariantList &categori
         {u"show"_s, pack.show},
         {u"creator"_s, pack.creator},
         {u"title"_s, credit(pack.name, pack.show, pack.creator)},
-        {u"tip"_s, pack.tip},
         {u"looks"_s, !pack.look.isEmpty()},
         {u"perRow"_s, pack.layoutPerRow},
         {u"date"_s, pack.date},
@@ -1053,9 +1073,6 @@ bool PresetStore::install(const Pack &pack, QString &error)
     };
     if (!pack.name.isEmpty()) {
         entry.insert(u"name"_s, pack.name);
-    }
-    if (!pack.tip.isEmpty()) {
-        entry.insert(u"tip"_s, pack.tip);
     }
     if (!pack.look.isEmpty()) {
         entry.insert(u"look"_s, pack.look);
@@ -1273,7 +1290,6 @@ QVariantList PresetStore::overview(const QVariantList &categories) const
             {u"creator"_s, creator},
             {u"version"_s, version},
             {u"date"_s, pack.value(u"date"_s).toString()},
-            {u"tip"_s, safeTip(pack.value(u"tip"_s).toString())},
             {u"previews"_s, previews},
             {u"file"_s, files.value(it.key())},
             {u"on"_s, !showPath.isEmpty() && use.value(u"on"_s).toBool() && use.value(u"pack"_s).toString() == it.key()},
@@ -1314,34 +1330,6 @@ void PresetStore::use(const QString &path, const QString &packId, bool on)
     m_use.insert(path, QJsonObject{{u"pack"_s, packId}, {u"on"_s, on}});
     save();
     bump();
-}
-
-bool PresetStore::share(const QString &packId)
-{
-    const auto path = folderFiles().value(packId);
-    if (path.isEmpty()) {
-        return false;
-    }
-    // "show this file in its folder": asked from the desktop (works from inside the sandbox) ...
-    QFile file(path);
-    if (file.open(QIODevice::ReadOnly)) {
-        auto message = QDBusMessage::createMethodCall(u"org.freedesktop.portal.Desktop"_s, u"/org/freedesktop/portal/desktop"_s,
-                                                      u"org.freedesktop.portal.OpenURI"_s, u"OpenDirectory"_s);
-        message << QString{} << QVariant::fromValue(QDBusUnixFileDescriptor(file.handle())) << QVariantMap{};
-        const auto reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 3000);
-        if (reply.type() == QDBusMessage::ReplyMessage) {
-            return true;
-        }
-    }
-    // ... or from the file manager itself ...
-    auto message = QDBusMessage::createMethodCall(u"org.freedesktop.FileManager1"_s, u"/org/freedesktop/FileManager1"_s,
-                                                  u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
-    message << QStringList{QUrl::fromLocalFile(path).toString()} << QString{};
-    if (QDBusConnection::sessionBus().call(message, QDBus::Block, 3000).type() == QDBusMessage::ReplyMessage) {
-        return true;
-    }
-    // ... and if neither is there, the folder is opened
-    return openFolder();
 }
 
 namespace
@@ -1433,195 +1421,4 @@ QVariantMap PresetStore::add(const QString &token)
 void PresetStore::discard(const QString &token)
 {
     m_pending.remove(token);
-}
-
-QUrl PresetStore::sourceBase(const QString &source, QString &error)
-{
-    auto text = source.trimmed();
-    if (text.isEmpty()) {
-        error = u"No address is set."_s;
-        return {};
-    }
-    // a folder on this computer
-    if (text.startsWith(u"~/"_s)) {
-        text = QDir::homePath() + text.mid(1);
-    }
-    if (text.startsWith(u"file://"_s)) {
-        text = QUrl(text).toLocalFile();
-    }
-    if (text.startsWith(u'/')) {
-        if (!QFileInfo(text).isDir()) {
-            error = u"The folder %1 does not exist."_s.arg(text);
-            return {};
-        }
-        return QUrl::fromLocalFile(QDir(text).absolutePath() + u'/');
-    }
-    // https://github.com/owner/repository[.git][/tree/branch[/folder]] or owner/repository
-    static const QRegularExpression pattern(
-        u"^(?:https?://)?(?:www\\.)?(?:github\\.com/)?([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(?:\\.git)?(?:/tree/([^/]+)(?:/(.+?))?)?/?$"_s);
-    const auto match = pattern.match(text);
-    if (!match.hasMatch() || (text.contains(u"://"_s) && !text.contains(u"github.com/"_s))) {
-        error = u"This is not the address of a GitHub repository. It should look like https://github.com/name/repository"_s;
-        return {};
-    }
-    const auto branch = match.captured(3).isEmpty() ? u"HEAD"_s : match.captured(3);
-    QString path = u"/%1/%2/%3/"_s.arg(match.captured(1), match.captured(2), branch);
-    if (!match.captured(4).isEmpty()) {
-        path += match.captured(4) + u'/';
-    }
-    QUrl url;
-    url.setScheme(u"https"_s);
-    url.setHost(u"raw.githubusercontent.com"_s);
-    url.setPath(path);
-    return url;
-}
-
-QUrl PresetStore::resolved(const QUrl &base, const QString &relative)
-{
-    // a plain path inside the source, nothing that leads elsewhere
-    if (relative.isEmpty() || relative.startsWith(u'/') || relative.contains(u'\\') || relative.contains(u"://"_s)
-        || relative.contains(u'?') || relative.contains(u'#') || relative.split(u'/').contains(u".."_s)) {
-        return {};
-    }
-    QUrl url = base;
-    url.setPath(base.path() + relative);
-    return url;
-}
-
-void PresetStore::fetch(const QUrl &url, qint64 limit, const std::function<void(const QByteArray &, const QString &)> &callback)
-{
-    if (url.isLocalFile()) {
-        QFile file(url.toLocalFile());
-        if (!file.open(QIODevice::ReadOnly)) {
-            callback({}, u"%1 was not found."_s.arg(url.fileName()));
-        } else if (file.size() > limit) {
-            callback({}, u"%1 is too large."_s.arg(url.fileName()));
-        } else {
-            callback(file.readAll(), {});
-        }
-        return;
-    }
-    if (url.scheme() != u"https"_s || url.host() != u"raw.githubusercontent.com"_s) {
-        callback({}, u"Only GitHub repositories can be used as a source."_s);
-        return;
-    }
-    QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setTransferTimeout(30000);
-    auto *reply = m_network->get(request);
-    connect(reply, &QNetworkReply::downloadProgress, reply, [reply, limit](qint64 received, qint64 total) {
-        if (received > limit || total > limit) {
-            reply->setProperty("tooLarge", true);
-            reply->abort();
-        }
-    });
-    connect(reply, &QNetworkReply::finished, this, [reply, callback, url]() {
-        reply->deleteLater();
-        if (reply->property("tooLarge").toBool()) {
-            callback({}, u"%1 is too large."_s.arg(url.fileName()));
-        } else if (reply->error() == QNetworkReply::ContentNotFoundError) {
-            callback({}, u"%1 was not found there."_s.arg(url.fileName()));
-        } else if (reply->error() != QNetworkReply::NoError) {
-            callback({}, u"Could not download %1: %2"_s.arg(url.fileName(), reply->errorString()));
-        } else {
-            callback(reply->readAll(), {});
-        }
-    });
-}
-
-void PresetStore::fetchIndex(const QString &source, const QVariantList &categories)
-{
-    QString error;
-    const auto base = sourceBase(source, error);
-    if (!base.isValid()) {
-        Q_EMIT indexReady({}, error);
-        return;
-    }
-    // the names of the shows of the library
-    QSet<QString> showNames;
-    for (const auto &categoryEntry : categories) {
-        const auto category = categoryEntry.toMap();
-        if (category.value(u"movies"_s).toBool()) {
-            continue;
-        }
-        const auto titles = category.value(u"titles"_s).toList();
-        for (const auto &title : titles) {
-            showNames.insert(normalized(title.toMap().value(u"name"_s).toString()));
-        }
-    }
-    showNames.remove(QString{});
-
-    fetch(resolved(base, u"index.json"_s), MAX_INDEX_SIZE, [this, base, showNames](const QByteArray &data, const QString &fetchError) {
-        if (!fetchError.isEmpty()) {
-            Q_EMIT indexReady({}, fetchError);
-            return;
-        }
-        const auto document = QJsonDocument::fromJson(data);
-        if (!document.isObject() || document.object().value(u"haruna-presets"_s).toInt() != 1) {
-            Q_EMIT indexReady({}, u"The index.json of this source is not a list of Haruna presets."_s);
-            return;
-        }
-        QVariantList packs;
-        const auto entries = document.object().value(u"packs"_s).toArray();
-        for (const auto &value : entries) {
-            const auto entry = value.toObject();
-            const auto show = entry.value(u"show"_s).toString().simplified().left(200);
-            const auto file = resolved(base, entry.value(u"file"_s).toString());
-            if (normalized(show).isEmpty() || !file.isValid() || packs.size() >= 2000) {
-                continue;
-            }
-            bool inLibrary = showNames.contains(normalized(show));
-            const auto aliases = entry.value(u"aliases"_s).toArray();
-            for (const auto &alias : aliases) {
-                inLibrary = inLibrary || showNames.contains(normalized(alias.toString()));
-            }
-            QStringList previews;
-            const auto previewEntries = entry.value(u"previews"_s).toArray();
-            for (const auto &preview : previewEntries) {
-                const auto url = resolved(base, preview.toString());
-                if (url.isValid() && previews.size() < 8) {
-                    previews.append(url.toString());
-                }
-            }
-            const auto creator = entry.value(u"creator"_s).toString().simplified().left(100);
-            const int version = std::max(1, entry.value(u"version"_s).toInt(1));
-            bool added = false;
-            for (auto it = m_packs.begin(); it != m_packs.end(); ++it) {
-                const auto pack = it.value().toObject();
-                added = added || (normalized(pack.value(u"show"_s).toString()) == normalized(show)
-                                  && pack.value(u"creator"_s).toString() == creator && pack.value(u"version"_s).toInt() == version);
-            }
-            packs.append(QVariantMap{
-                {u"show"_s, show},
-                {u"creator"_s, creator},
-                {u"title"_s, credit(entry.value(u"name"_s).toString().simplified().left(120), show, creator)},
-                {u"tip"_s, safeTip(entry.value(u"tip"_s).toString())},
-                {u"date"_s, entry.value(u"date"_s).toString().simplified().left(20)},
-                {u"version"_s, version},
-                {u"previews"_s, previews},
-                {u"file"_s, file.toString()},
-                {u"inLibrary"_s, inLibrary},
-                {u"added"_s, added},
-            });
-        }
-        Q_EMIT indexReady(packs, {});
-    });
-}
-
-void PresetStore::get(const QString &fileUrl)
-{
-    const QUrl url(fileUrl);
-    fetch(url, MAX_ZIP_SIZE, [this, fileUrl](const QByteArray &data, const QString &fetchError) {
-        if (!fetchError.isEmpty()) {
-            Q_EMIT getFinished(fileUrl, false, fetchError);
-            return;
-        }
-        Pack pack;
-        QString error;
-        if (!readPack(data, pack, error) || !install(pack, error)) {
-            Q_EMIT getFinished(fileUrl, false, error);
-            return;
-        }
-        Q_EMIT getFinished(fileUrl, true, u"Added"_s);
-    });
 }

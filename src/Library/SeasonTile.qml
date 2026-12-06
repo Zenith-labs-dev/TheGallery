@@ -27,6 +27,8 @@ Item {
     property string countText: ""
     // the season with the episode to continue with
     property bool current: false
+    // what is playing on the TV is in this folder: it glows in the accent colour
+    property bool playing: false
 
     // written on the folder's tab ("No. 3"), nothing when empty
     property string tabLabel: ""
@@ -190,6 +192,18 @@ Item {
             }
         }
 
+        // playing: a cyan glow around the outline of the icon or folder
+        Glow {
+            anchors.fill: artwork
+            source: artwork
+            visible: root.playing
+            color: Qt.rgba(0.35, 0.82, 0.82, 0.9)
+            radius: 16
+            samples: 33
+            spread: 0.3
+            transparentBorder: true
+        }
+
         // on hover: a soft white glow around the outline of the icon or folder (not a box)
         Glow {
             anchors.fill: artwork
@@ -219,7 +233,7 @@ Item {
         text: root.name
         textFormat: Text.PlainText
         // the season to continue with is marked in Muon's accent colour
-        color: root.current ? "#5ad2d2" : Kirigami.Theme.textColor
+        color: root.current || root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
         font.bold: true
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight

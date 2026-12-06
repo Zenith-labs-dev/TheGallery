@@ -188,15 +188,16 @@ KAboutData Application::aboutData()
 
 void Application::setupAboutData()
 {
-    m_aboutData.setComponentName(u"haruna"_s);
-    m_aboutData.setDisplayName(i18nc("application title/display name", "Haruna"));
+    m_aboutData.setComponentName(u"thegallery"_s);
+    m_aboutData.setDisplayName(u"The Gallery"_s);
     m_aboutData.setVersion(Application::version().toUtf8());
-    m_aboutData.setShortDescription(i18nc("@title", "Media player"));
+    m_aboutData.setShortDescription(u"Based on Haruna by the KDE community"_s);
     m_aboutData.setLicense(KAboutLicense::GPL_V3);
     m_aboutData.setCopyrightStatement(i18nc("copyright statement, use copyright symbol and en dash for the year range", "© 2019–2025"));
     m_aboutData.setHomepage(u"https://haruna.kde.org"_s);
     m_aboutData.setBugAddress(u"https://bugs.kde.org/enter_bug.cgi?product=Haruna"_s.toUtf8());
-    m_aboutData.setDesktopFileName(u"org.kde.haruna"_s);
+    m_aboutData.setDesktopFileName(u"io.github.zenith_labs_dev.TheGallery"_s);
+    m_aboutData.setOtherText(u"Based on Haruna by the KDE community"_s);
     m_aboutData.setUrl(KAboutData::Donation, u"https://github.com/sponsors/g-fb"_s);
 
     m_aboutData.addAuthor(i18nc("@info:credit", "George Florea Bănuș"),

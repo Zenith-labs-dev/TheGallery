@@ -16,4 +16,5 @@ target_link_libraries(haruna-introscan PRIVATE
     PkgConfig::CHROMAPRINT
 )
 
+set_target_properties(haruna-introscan PROPERTIES OUTPUT_NAME thegallery-introscan)
 install(TARGETS haruna-introscan DESTINATION ${KDE_INSTALL_BINDIR})

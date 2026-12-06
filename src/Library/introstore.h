@@ -24,7 +24,7 @@ class QJSEngine;
  *
  * Seasons are analysed one at a time by a separate low priority process. The season being
  * watched goes first; the rest of the library is only worked on while nothing is playing.
- * Results are kept in the app's data folder (<data>/haruna/intros), fingerprints in its cache
+ * Results are kept in the app's data folder (<data>/thegallery/intros), fingerprints in its cache
  * folder; a season is analysed once, and again when episodes are added to it.
  */
 class IntroStore : public QObject

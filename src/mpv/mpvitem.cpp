@@ -208,7 +208,7 @@ void MpvItem::initProperties()
     setProperty(MpvProperties::self()->ScreenshotTemplate, VideoSettings::screenshotTemplate());
     setProperty(MpvProperties::self()->ScreenshotFormat, VideoSettings::screenshotFormat());
 
-    setProperty(MpvProperties::self()->AudioClientName, u"haruna"_s);
+    setProperty(MpvProperties::self()->AudioClientName, u"The Gallery"_s);
     setProperty(MpvProperties::self()->AudioLanguage, AudioSettings::preferredLanguage().remove(u" "_s));
 }
 
@@ -335,7 +335,9 @@ void MpvItem::onEndOfFileReached()
 {
     switch (endOfFileAction()) {
     case EndOfFileAction::PlayNext:
-        playlistsManager()->playNext();
+        // Like the Next Episode button and the N key: the next episode in the library's order,
+        // into the next season too (what "Up next" lists); for any other file the playlist's next.
+        Q_EMIT playNext();
         Q_EMIT eofPlayNext();
         break;
     case EndOfFileAction::Replay:
@@ -883,7 +885,7 @@ void MpvItem::updateTaskbarPlaybackProgress()
         map.insert(u"progress"_s, position() / duration());
 
         QDBusMessage msg = QDBusMessage::createSignal(u"/org/kde/haruna"_s, u"com.canonical.Unity.LauncherEntry"_s, u"Update"_s);
-        msg << u"application://org.kde.haruna.desktop"_s << map;
+        msg << u"application://io.github.zenith_labs_dev.TheGallery.desktop"_s << map;
 
         QDBusConnection::sessionBus().send(msg);
     });
@@ -976,6 +978,16 @@ double MpvItem::loadTimePosition()
 {
     auto hash = MiscUtils::md5(currentUrl().toString());
     return Database::instance()->playbackPosition(hash);
+}
+
+double MpvItem::savedPositionOf(const QString &path) const
+{
+    return Database::instance()->playbackPosition(MiscUtils::md5(QUrl::fromUserInput(path).toString()));
+}
+
+void MpvItem::forgetPositionOf(const QString &path)
+{
+    Database::instance()->deletePlaybackPosition(MiscUtils::md5(QUrl::fromUserInput(path).toString()));
 }
 
 void MpvItem::resetTimePosition()

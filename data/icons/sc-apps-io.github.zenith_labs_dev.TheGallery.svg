@@ -1,0 +1,25 @@
+<svg width="256" height="256" version="1.1" viewBox="0 0 67.733332 67.733335" xmlns="http://www.w3.org/2000/svg">
+    <!-- The Gallery's icon: the Haruna icon (2021 George Florea Bănuș, CC-BY-4.0) with its H redrawn as a G.
+         Same background, colours, bar widths and film holes; only the letter was changed. -->
+    <g transform="translate(0,-229.26665)">
+        <rect x="1.3229166" y="230.85416" width="64.822914" height="64.822906" ry="6.6145768" fill="#2f3134" stroke-width=".31620926"/>
+        <!-- left bar, as the H's -->
+        <rect x="13.229167" y="241.43748" width="11.906249" height="43.656258" rx="0" ry="0" fill="#e6e6e6" stroke-width=".35179207"/>
+        <g fill="#333" stroke-width=".19843754">
+            <rect x="17.197916" y="248.05206" width="3.9687498" height="3.9687521"/>
+            <rect x="17.197916" y="261.28122" width="3.9687498" height="3.9687524"/>
+            <rect x="17.197916" y="274.51041" width="3.9687498" height="3.9687524"/>
+        </g>
+        <!-- top and bottom bars, as thick as the H's crossbar -->
+        <rect x="23.8125" y="241.43748" width="30.427081" height="9.2604103" ry="0" fill="#e6e6e6" stroke-width=".28420806"/>
+        <rect x="23.8125" y="275.83333" width="30.427081" height="9.2604103" ry="0" fill="#e6e6e6" stroke-width=".28420806"/>
+        <!-- right bar: the lower part of the H's, from its crossbar down -->
+        <rect x="42.333332" y="258.63541" width="11.906249" height="26.458328" rx="0" ry="0" fill="#e6e6e6" stroke-width=".35179207"/>
+        <g fill="#333" stroke-width=".19843754">
+            <rect x="46.302082" y="261.28122" width="3.9687498" height="3.9687526"/>
+            <rect x="46.302082" y="274.51041" width="3.9687498" height="3.9687526"/>
+        </g>
+        <!-- the G's inner bar, where the H's crossbar was -->
+        <rect x="33.072916" y="258.63541" width="10.583332" height="9.2604103" ry="0" fill="#e6e6e6" stroke-width=".28420806"/>
+    </g>
+</svg>

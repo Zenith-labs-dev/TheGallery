@@ -6,10 +6,8 @@
 
 pragma ComponentBehavior: Bound
 
-import QtCore
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
@@ -32,25 +30,20 @@ Item {
             creatorDialog.open()
             return
         }
-        // the creator's name and tip link go into the pack, and travel with it
-        const result = PresetStore.exportPreset(show, LibrarySettings.presetCreator, LibrarySettings.presetTipLink)
+        // the creator's name goes into the pack, and travels with it
+        const result = PresetStore.exportPreset(show, LibrarySettings.presetCreator)
         if (result.ok) {
             messageDialog.say("Preset saved",
-                              "\"%1\" (version %2) was saved with %3 pictures, the episodes of %4 seasons and both looks, Labelled and Plain%5:\n\n%6\n\nShare that file; others add it with \"Add preset\". It was also added here, so the show can use it."
+                              "\"%1\" (version %2) was saved with %3 pictures, the episodes of %4 seasons and both looks, Labelled and Plain:\n\n%5\n\nSend that file; others put it into their Presets folder. It was also added here, so the show can use it."
                               .arg(PresetStore.credit(show.presetName ?? "", show.name, LibrarySettings.presetCreator.trim())).arg(result.version)
                               .arg(result.count).arg(result.ranges)
-                              .arg(PresetStore.safeTip(LibrarySettings.presetTipLink) !== "" ? ", and your tip link" : "")
                               .arg(result.file))
         } else {
             messageDialog.say("The preset was not saved", result.error)
         }
     }
 
-    function pickFile() : void {
-        fileDialog.open()
-    }
-
-    // a .zip that was picked or dropped on the window
+    // a .zip that was dropped on the window
     function check(file: url) : void {
         const result = PresetStore.inspect(file, root.categories)
         if (!result.ok) {
@@ -59,15 +52,6 @@ Item {
         }
         checkDialog.pack = result
         checkDialog.open()
-    }
-
-    FileDialog {
-        id: fileDialog
-
-        title: "Add Icon Preset"
-        nameFilters: ["Icon presets (*.zip)"]
-        currentFolder: StandardPaths.writableLocation(StandardPaths.HomeLocation)
-        onAccepted: root.check(selectedFile)
     }
 
     // asked once, then kept in the settings
@@ -192,7 +176,7 @@ Item {
                 width: checkScroll.availableWidth
                 spacing: Kirigami.Units.smallSpacing
 
-                // what it is called and who made it, with a button to tip them if the pack has a link
+                // what it is called and who made it
                 RowLayout {
                     spacing: Kirigami.Units.largeSpacing
                     Layout.fillWidth: true
@@ -203,10 +187,6 @@ Item {
                         font.bold: true
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
-                    }
-
-                    TipButton {
-                        link: checkDialog.pack ? checkDialog.pack.tip : ""
                     }
                 }
 
@@ -305,7 +285,7 @@ Item {
                 }
 
                 Label {
-                    text: "Adding only copies the preset into Haruna. Nothing changes until you switch it on for the show, and your own folder icons and files are never touched."
+                    text: "Adding only copies the preset into The Gallery. Nothing changes until you switch it on for the show, and your own folder icons and files are never touched."
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     opacity: 0.7

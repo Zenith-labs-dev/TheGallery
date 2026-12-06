@@ -22,9 +22,6 @@ Loader {
 
     property int activePage: SettingsWindow.Page.General
 
-    // TEMPORARY: "Spacing tuning…" in the list of pages was chosen
-    signal tuningPanelRequested()
-
     enum Page {
         General = 0,
         Osd,
@@ -206,13 +203,6 @@ Loader {
                             settingsWindow.pageStack.removePage(1)
                             settingsWindow.pageStack.push(aboutPage)
                         }
-                    },
-                    // TEMPORARY: not a page, opens the spacing tuning panel (kept last, the
-                    // pages before it are addressed by their position)
-                    Kirigami.Action {
-                        text: "Spacing tuning…"
-                        icon.name: "transform-move"
-                        onTriggered: root.tuningPanelRequested()
                     }
                 ]
 

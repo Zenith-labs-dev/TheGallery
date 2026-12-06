@@ -24,8 +24,8 @@ Item {
 
     // the show whose page is open, null when on the home screen
     property var currentTitle: null
-    // "Elegance", the page of all icon presets, is open (from its tile on the home screen, or
-    // from the Elegance button of the top bar, which is there on every page and in the player)
+    // The Presets page (all icon presets) is open: from the paintbrush button of the top bar,
+    // which is there on every page and in the player
     property bool eleganceOpen: false
     // where it was opened from, to go back to: { category, genre, title, season }
     property var eleganceReturn: null
@@ -91,6 +91,10 @@ Item {
     // inches), and where it is on the first page (the player's bar puts its own there too)
     readonly property real eleganceGap: 190
     property real eleganceHomeX: 371
+    // While the Presets page is open the button stays exactly where it was when it was
+    // clicked, and the word "Presets" comes to its right: its place then.
+    property real eleganceHeldX: 371
+    property real eleganceHeldBottom: 0
     // the library's first page
     readonly property bool homeShown: currentTitle === null && currentCategory === null && !eleganceOpen
     readonly property string currentTitleName: currentTitle ? currentTitle.name : ""
@@ -217,6 +221,152 @@ Item {
     property string resumePath: ""
 
     signal playRequested(string path)
+    // "Play from start" on a movie's page: from the beginning, wherever it had stopped
+    signal playFromStartRequested(string path)
+    // set by the window: where playback of a file stopped, in seconds
+    property var positionOf: null
+
+    // The "Get more" button of the top bar is there on a category's own grid and on the grids
+    // of its genres (not in a collection, a show or a movie's page), unless it was switched
+    // off for the category.
+    readonly property bool getMoreShown: {
+        if (root.currentCategory === null || root.currentTitle !== null || root.detailMovie !== null || root.eleganceOpen) {
+            return false
+        }
+        const same = path => path.replace(/\/+$/, "")
+        const folder = Libraries.folders.find(entry => same(entry.path) === same(root.currentCategory.path))
+        return folder ? folder.getMore !== false : true
+    }
+
+    // ---- a movie's page ----
+    // the movie whose page is open { path, name, year, firstVideo }, null when none is
+    property var detailMovie: null
+    readonly property string detailVideo: detailMovie ? (detailMovie.firstVideo ?? detailMovie.path) : ""
+    // (read again whenever something was played)
+    property real detailPosition: 0
+    property real detailProgress: 0
+
+    function refreshDetail() : void {
+        if (root.detailMovie === null) {
+            return
+        }
+        root.detailProgress = WatchHistory.progress(root.detailVideo)
+        root.detailPosition = root.positionOf ? root.positionOf(root.detailVideo) : 0
+    }
+
+    function openMovie(movie: var) : void {
+        if (root.navigationAllowed()) {
+            root.showMovie(movie)
+        }
+    }
+
+    // (for when navigationAllowed() was asked already: it only says yes once per click)
+    function showMovie(movie: var) : void {
+        root.detailMovie = movie
+        root.refreshDetail()
+        // what it is, when that is not known yet: by the name its poster was matched to
+        const match = posters.matchInfo(movie.path)
+        const matched = (match.status === "matched" || match.status === "doubtful") && (match.matchedName ?? "") !== ""
+        MovieInfo.request(root.detailVideo, matched ? match.matchedName : movie.name, movie.year || (match.year ?? ""))
+    }
+
+    function movieMenuItem(movie: var) : var {
+        return {
+            path: movie.path,
+            name: movie.name,
+            firstVideo: movie.firstVideo ?? movie.path,
+            category: root.currentCategory.hint ?? root.currentCategory.name,
+            poster: true,
+            kind: "Movie",
+            where: root.whereText(),
+        }
+    }
+
+    // ---- playing on the TV (the library is then a window of its own, see Main.qml) ----
+    // url of what is playing there, empty when nothing is
+    property string nowPlayingUrl: ""
+
+    readonly property string nowPlayingPath: nowPlayingUrl.startsWith("file://")
+        ? decodeURIComponent(nowPlayingUrl.substring(7)) : nowPlayingUrl
+    // where the playing file is in the library, null if it is not in it (or nothing is playing)
+    readonly property var nowPlaying: root.locate(nowPlayingPath)
+    // Everything on the way from the first page to what is playing glows: its category's
+    // card, its show (or genre and collection), its season. Their paths; a season is
+    // "<the show's path>#<its place among the seasons>".
+    readonly property var nowPlayingLit: {
+        const at = root.nowPlaying
+        const lit = {}
+        if (at) {
+            lit[at.category.path] = true
+            if (at.show) {
+                lit[at.show.path] = true
+                lit[at.show.path + "#" + at.seasonIndex] = true
+            } else {
+                if (at.genre) {
+                    lit[at.genre.path] = true
+                }
+                if (at.collection) {
+                    lit[at.collection.path] = true
+                }
+            }
+        }
+        return lit
+    }
+    // the bar (and the things under it start below this)
+    readonly property real topHeight: libraryToolBar.height
+    // the outline of the top bar's buttons: one height for all of them, a text button's
+    readonly property real barButtonHeight: backButton.implicitHeight
+
+    // Where a file is in the library, whatever page is open:
+    // an episode { category, show, seasonIndex, episodeIndex } or
+    // a movie { category, genre (or null), collection (or null), movie }; null if it is not there.
+    function locate(path: string) : var {
+        if (path === "") {
+            return null
+        }
+        for (const category of library.categories) {
+            if (category.movies) {
+                const inTitles = (titles, genre) => {
+                    for (const title of titles) {
+                        if (title.genre) {
+                            const found = inTitles(title.titles, title)
+                            if (found) {
+                                return found
+                            }
+                        } else if (title.collection) {
+                            const movie = title.movies.find(entry => entry.path === path || entry.firstVideo === path)
+                            if (movie) {
+                                return {category: category, genre: genre, collection: title, movie: movie}
+                            }
+                        } else if (title.path === path || title.firstVideo === path) {
+                            return {category: category, genre: genre, collection: null, movie: title}
+                        }
+                    }
+                    return null
+                }
+                const found = inTitles(category.titles, null)
+                if (found) {
+                    return found
+                }
+                continue
+            }
+            for (const show of category.titles) {
+                if (!show.seasons) {
+                    continue
+                }
+                for (let s = 0; s < show.seasons.length; s++) {
+                    const e = show.seasons[s].episodes.findIndex(episode => episode.path === path)
+                    if (e >= 0) {
+                        return {category: category, show: show, seasonIndex: s, episodeIndex: e}
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    // "Change drive…" was asked for: the page to pick a drive is open
+    property bool setupOpen: false
     // the gear on the home screen was clicked
     signal settingsRequested()
     // Back on the Elegance page, when it was opened from the player
@@ -228,7 +378,7 @@ Item {
     readonly property bool categoryCards: true
 
     // The episode thumbnails. Until "Episodes per row" is picked they have the size set in the
-    // tuning panel and as many as fit go in a row; with a number they scale to fill the width,
+    // code and as many as fit go in a row; with a number they scale to fill the width,
     // and the gap between them scales along.
     readonly property real episodesWidth: seasonsView.width - seasonsView.leftMargin - seasonsView.rightMargin
     readonly property int episodesFitting: Math.max(1, Math.floor((episodesWidth + Tuning.values.episodeGap)
@@ -252,18 +402,9 @@ Item {
     Binding {
         target: Tuning
         property: "category"
-        value: root.currentCategory ? root.currentCategory.name : ""
+        value: root.currentCategory ? (root.currentCategory.settingsKey ?? root.currentCategory.name) : ""
     }
 
-    // TEMPORARY: the spacing tuning panel (Ctrl+Shift+T, or from the settings window)
-    function openTuningPanel() : void {
-        tuningPanel.show()
-        tuningPanel.raise()
-    }
-
-    TuningPanel {
-        id: tuningPanel
-    }
     // "Mark intro…" was chosen for the episode at path
     signal markIntroRequested(string path)
     // "Mark credits…" was chosen for the episode at path
@@ -271,11 +412,12 @@ Item {
 
     // { episodes: [paths], name } of the season of the open show that has the episode at url, else null
     function seasonOf(url: string) : var {
-        if (!root.currentTitle || url === "") {
+        const path = url.startsWith("file://") ? decodeURIComponent(url.substring(7)) : url
+        const show = root.showWith(path)
+        if (show === null) {
             return null
         }
-        const path = url.startsWith("file://") ? decodeURIComponent(url.substring(7)) : url
-        for (const season of root.currentTitle.seasons) {
+        for (const season of show.seasons) {
             if (season.episodes.some(episode => episode.path === path)) {
                 return {episodes: season.episodes.map(episode => episode.path), name: season.name}
             }
@@ -312,14 +454,29 @@ Item {
 
     // The episode before (delta -1) or after (delta 1) the one at url, in the order of the open
     // show's page, across seasons. Empty at either end, null if url is not an episode of the show.
-    function adjacentEpisode(url: string, delta: int) : var {
+    // The show that has the episode at path: the open one, or (while the library is browsed
+    // with something playing on the TV) the playing one. Null for anything else.
+    function showWith(path: string) : var {
+        const has = show => show.seasons.some(season => season.episodes.some(episode => episode.path === path))
         // the movies of a collection are not episodes: one does not lead to the next
-        if (!root.currentTitle || root.collectionShown) {
+        if (path !== "" && root.currentTitle && !root.collectionShown && has(root.currentTitle)) {
+            return root.currentTitle
+        }
+        const playing = root.nowPlaying
+        if (path !== "" && playing !== null && playing.show && has(playing.show)) {
+            return playing.show
+        }
+        return null
+    }
+
+    function adjacentEpisode(url: string, delta: int) : var {
+        const path = url.startsWith("file://") ? decodeURIComponent(url.substring(7)) : url
+        const show = root.showWith(path)
+        if (show === null) {
             return null
         }
-        const path = url.startsWith("file://") ? decodeURIComponent(url.substring(7)) : url
         const paths = []
-        for (const season of root.currentTitle.seasons) {
+        for (const season of show.seasons) {
             for (const episode of season.episodes) {
                 paths.push(episode.path)
             }
@@ -338,14 +495,15 @@ Item {
         if (movie) {
             return {show: movie.category, episode: movie.name}
         }
-        if (!root.currentTitle || url === "") {
+        const path = url.startsWith("file://") ? decodeURIComponent(url.substring(7)) : url
+        const show = root.showWith(path)
+        if (show === null) {
             return null
         }
-        const path = url.startsWith("file://") ? decodeURIComponent(url.substring(7)) : url
-        for (const season of root.currentTitle.seasons) {
+        for (const season of show.seasons) {
             for (const episode of season.episodes) {
                 if (episode.path === path) {
-                    return {show: root.currentTitle.name, episode: episode.name}
+                    return {show: show.name, episode: episode.name}
                 }
             }
         }
@@ -353,7 +511,7 @@ Item {
     }
 
     // works out the episode to continue with, highlights it and scrolls to it
-    function updateResume() : void {
+    function updateResume(scroll = true) {
         if (!root.currentTitle || !root.visible) {
             return
         }
@@ -364,12 +522,15 @@ Item {
             }
         }
         root.resumePath = WatchHistory.resumeEpisode(paths)
-        if (root.resumePath !== "" && !root.seasonFoldersShown) {
+        if (scroll && root.resumePath !== "" && !root.seasonFoldersShown) {
             scrollToResume.restart()
         }
     }
 
     onVisibleChanged: root.updateResume()
+    // (with the library in its own window it is always visible: the episode to continue with
+    // moves on as the TV plays, the page stays where it is)
+    onNowPlayingUrlChanged: root.updateResume(false)
 
     // True unless a page was opened a moment ago. Opening something starts a short lock,
     // so that the clicks of one (double or triple) click can never open two things in a row.
@@ -386,7 +547,7 @@ Item {
             return
         }
         if (title.isMovie) {
-            root.playRequested(title.firstVideo)
+            root.showMovie(title)
             return
         }
         if (title.genre) {
@@ -457,6 +618,9 @@ Item {
             season: root.currentSeasonIndex,
         }
         root.eleganceFromPlayer = fromPlayer
+        // (the player's bar has its own button, at the spot of the first page)
+        root.eleganceHeldX = fromPlayer ? root.eleganceHomeX : eleganceButton.x
+        root.eleganceHeldBottom = fromPlayer ? 0 : eleganceButton.Layout.bottomMargin
         root.currentTitle = null
         root.currentGenrePath = ""
         root.currentCategoryPath = ""
@@ -492,6 +656,11 @@ Item {
             root.eleganceReturn = null
             root.eleganceFromPlayer = false
             root.eleganceOpen = false
+            return
+        }
+        if (root.detailMovie !== null) {
+            // a movie's page → the grid it was opened from
+            root.detailMovie = null
             return
         }
         if (root.multiSeason && root.currentSeasonIndex >= 0) {
@@ -759,7 +928,7 @@ Item {
             // a collection has no poster of its own, its movies do
             const entries = category.movies ? root.moviesOf(category) : category.titles
             for (const title of entries) {
-                titles.push({path: title.path, name: title.name, category: category.name})
+                titles.push({path: title.path, name: title.name, category: category.hint ?? category.name})
             }
         }
         return titles
@@ -784,12 +953,13 @@ Item {
 
         interval: 150
         onTriggered: {
-            if (!root.currentTitle || root.resumePath === "") {
+            const wantedPath = root.resumePath
+            if (!root.currentTitle || wantedPath === "") {
                 return
             }
             const seasons = root.shownSeasons
             for (let s = 0; s < seasons.length; s++) {
-                const e = seasons[s].episodes.findIndex(episode => episode.path === root.resumePath)
+                const e = seasons[s].episodes.findIndex(episode => episode.path === wantedPath)
                 if (e < 0) {
                     continue
                 }
@@ -860,7 +1030,7 @@ Item {
         id: backdrop
 
         anchors.fill: parent
-        anchors.topMargin: libraryToolBar.height
+        anchors.topMargin: root.topHeight
         style: LibrarySettings.backdrop
     }
 
@@ -883,6 +1053,10 @@ Item {
                 anchors.fill: parent
 
                 ToolButton {
+                    id: backButton
+
+                    BarOutline { barHeight: root.barButtonHeight }
+
                     text: KI18n.i18nc("@action:button go back one level in the library", "Back")
                     icon.name: "go-previous"
                     visible: root.currentTitle !== null || root.currentCategory !== null || root.eleganceOpen
@@ -896,7 +1070,7 @@ Item {
                 }
 
                 Kirigami.Heading {
-                    text: root.eleganceOpen ? "Elegance" : root.currentTitle
+                    text: root.currentTitle
                           ? (root.multiSeason && root.currentSeasonIndex >= 0
                              ? "%1  —  %2".arg(root.currentTitleName).arg(root.currentTitle.seasons[root.currentSeasonIndex].name)
                              : root.currentTitleName)
@@ -911,7 +1085,8 @@ Item {
                     leftPadding: Kirigami.Units.largeSpacing
                     // (in a very narrow window a show's page has no room for its name: only "…" was
                     // left of it, and the bar's controls need that room)
-                    visible: !(libraryToolBar.narrow && root.showPageShown && root.seasonFoldersShown)
+                    // (and on the Presets page the word is to the right of its button)
+                    visible: !root.eleganceOpen && !(libraryToolBar.narrow && root.showPageShown && root.seasonFoldersShown)
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 2
                     // the controls come right after the title, what is left of the bar is after them
                     // (in a very narrow window it is cut short, the controls come first)
@@ -986,8 +1161,8 @@ Item {
 
                     // on the library's first page, and on a show's page: greyed out there
                     // unless a preset is switched on for the show (the labels come with a preset)
-                    visible: root.homeShown || (root.showPageShown && !episodesPerRowBox.visible)
-                    applies: root.homeShown || root.presetOn(root.currentTitle)
+                    visible: root.showPageShown && !episodesPerRowBox.visible
+                    applies: root.presetOn(root.currentTitle)
                     compact: libraryToolBar.width < Kirigami.Units.gridUnit * (root.showPageShown ? 64 : 40)
                     Layout.minimumWidth: implicitWidth
                     Layout.leftMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing * 2
@@ -1019,6 +1194,8 @@ Item {
                 EleganceButton {
                     id: eleganceButton
 
+                    BarOutline { barHeight: root.barButtonHeight }
+
                     readonly property real least: Kirigami.Units.largeSpacing
                     // what the things on the right of the bar need
                     readonly property real rightWidth: {
@@ -1036,14 +1213,18 @@ Item {
                     // the room between the controls on the left and the things on the right
                     readonly property real room: toolRow.width - eleganceAnchor.x - rightWidth - toolRow.spacing * 2
                     // the gap that is wanted
-                    readonly property real wanted: tabLabelBox.visible
-                        ? root.eleganceGap - toolRow.spacing * 2
-                        : root.eleganceHomeX - eleganceAnchor.x - toolRow.spacing
+                    readonly property real wanted: root.eleganceOpen
+                        ? root.eleganceHeldX - eleganceAnchor.x - toolRow.spacing
+                        : tabLabelBox.visible
+                          ? root.eleganceGap - toolRow.spacing * 2
+                          : root.eleganceHomeX - eleganceAnchor.x - toolRow.spacing
 
                     selected: root.eleganceOpen
                     compact: room < eleganceMeasure.implicitWidth + least
-                    Layout.leftMargin: Math.max(Math.min(wanted, room - implicitWidth), compact ? 0 : least)
-                    Layout.bottomMargin: showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible ? 12 : 0
+                    // (held in its place on the Presets page, whatever is left of it)
+                    Layout.leftMargin: root.eleganceOpen ? wanted : Math.max(Math.min(wanted, room - implicitWidth), compact ? 0 : least)
+                    Layout.bottomMargin: root.eleganceOpen ? root.eleganceHeldBottom
+                                                           : showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible ? 12 : 0
                     onXChanged: {
                         if (root.homeShown) {
                             root.eleganceHomeX = x
@@ -1059,6 +1240,14 @@ Item {
                             root.openElegance(false)
                         }
                     }
+                }
+
+                // the name of the Presets page, to the right of its button
+                Kirigami.Heading {
+                    visible: root.eleganceOpen
+                    text: "Presets"
+                    level: 2
+                    Layout.bottomMargin: root.eleganceHeldBottom
                 }
 
                 Item {
@@ -1097,53 +1286,101 @@ Item {
                     Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                 }
 
-                // icon presets: add a pack (.zip), or look at the ones others made
+                // "Get more": the panel to look for more of what this category holds, under it
                 ToolButton {
-                    text: "Add preset…"
-                    icon.name: "document-import"
-                    display: libraryToolBar.width < Kirigami.Units.gridUnit * 52 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-                    visible: root.homeShown
-                    onClicked: presetDialogs.pickFile()
+                    BarOutline { barHeight: root.barButtonHeight }
 
-                    ToolTip.text: "Add an icon preset (.zip)"
-                    ToolTip.visible: hovered && display === AbstractButton.IconOnly
+                    id: getMoreButton
+
+                    text: "Get more"
+                    visible: root.getMoreShown
+                    onClicked: getMoreDialog.openFor(root.currentCategory.name, root.moviesShown, getMoreButton)
+
+                    ToolTip.text: "Find more for this category on Blu-ray"
+                    ToolTip.visible: hovered && !getMoreDialog.visible
                     ToolTip.delay: Kirigami.Units.toolTipDelay
+
+                    // right-click: leave it out of this category
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: getMoreMenu.popup()
+                    }
                 }
 
                 ToolButton {
-                    text: "Browse presets"
-                    icon.name: "get-hot-new-stuff"
-                    display: libraryToolBar.width < Kirigami.Units.gridUnit * 52 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-                    visible: root.homeShown
-                    onClicked: presetBrowser.open()
+                    BarOutline { barHeight: root.barButtonHeight }
 
-                    ToolTip.text: "Browse community presets"
-                    ToolTip.visible: hovered && display === AbstractButton.IconOnly
-                    ToolTip.delay: Kirigami.Units.toolTipDelay
-                }
-
-                ToolButton {
                     text: KI18n.i18nc("@action:button scan the library folders again", "Rescan")
                     icon.name: "view-refresh"
                     // just the icon in a very narrow window, so that the bar still fits
-                    display: libraryToolBar.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+                    display: libraryToolBar.narrow || (librarySwitcher.visible && libraryToolBar.width < Kirigami.Units.gridUnit * 58)
+                             ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                     visible: root.homeShown
                     enabled: !library.scanning
                     onClicked: library.refresh()
                 }
 
                 ToolButton {
+                    BarOutline { barHeight: root.barButtonHeight }
+
                     text: KI18n.i18nc("@action:button", "Add Folder…")
                     icon.name: "folder-add"
                     // just the icon in a very narrow window, so that the bar still fits
-                    display: libraryToolBar.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+                    display: libraryToolBar.narrow || (librarySwitcher.visible && libraryToolBar.width < Kirigami.Units.gridUnit * 58)
+                             ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                     visible: root.homeShown
                     onClicked: folderDialog.open()
+                }
+
+                // "Getting your movies in": what turning discs into files needs
+                ToolButton {
+                    BarOutline { barHeight: root.barButtonHeight }
+
+                    icon.name: "help-about"
+                    display: AbstractButton.IconOnly
+                    text: "Getting your movies in"
+                    visible: root.homeShown
+                    onClicked: moviesInDialog.open()
+
+                    ToolTip.text: text
+                    ToolTip.visible: hovered
+                    ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+
+                // the libraries that were set up: a quick way to another drive
+                ComboBox {
+                    id: librarySwitcher
+
+                    visible: root.homeShown && Libraries.libraries.length > 1
+                    model: Libraries.libraries
+                    textRole: "name"
+                    valueRole: "id"
+                    currentIndex: Libraries.libraries.findIndex(entry => entry.current)
+                    implicitWidth: Kirigami.Units.gridUnit * (libraryToolBar.narrow ? 6 : 10)
+                    onActivated: index => Libraries.switchTo(Libraries.libraries[index].id)
+
+                    ToolTip.text: "Switch to another library"
+                    ToolTip.visible: hovered && !popup.visible
+                    ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+
+                // "Donate": on every page of the library, just left of the gear
+                ToolButton {
+                    BarOutline { barHeight: root.barButtonHeight }
+
+                    text: "Donate"
+                    onClicked: Links.open(Links.donation)
+
+                    ToolTip.text: "Don't hate, donate."
+                    ToolTip.visible: hovered
+                    ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
                 // settings: a small flat gear, drawn here so it looks the same with any icon theme
                 Item {
                     id: settingsButton
+
+                    BarOutline { barHeight: root.barButtonHeight }
 
                     visible: root.homeShown
                     implicitWidth: Tuning.values.gearSize + Kirigami.Units.largeSpacing * 2
@@ -1197,10 +1434,25 @@ Item {
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: library.missingFolders.length > 0 && root.currentTitle === null
+            visible: library.missingFolders.length > 0 && root.currentTitle === null && Libraries.connected
             type: Kirigami.MessageType.Warning
             text: KI18n.i18nc("@info %1 is a list of folder paths",
                               "Not found (is the drive connected?): %1", library.missingFolders.join(", "))
+        }
+
+        // why a folder could not be added
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            visible: Libraries.problem !== "" && root.homeShown
+            type: Kirigami.MessageType.Warning
+            text: Libraries.problem
+            showCloseButton: true
+            onVisibleChanged: {
+                if (!visible && root.homeShown) {
+                    Libraries.clearProblem()
+                }
+            }
         }
 
         // home screen: one big tile per category (library folder)
@@ -1214,47 +1466,38 @@ Item {
 
             Item {
                 width: homeView.availableWidth
-                height: Math.max(categoriesFlow.height + Kirigami.Units.gridUnit * 2, homeView.availableHeight)
+                height: Math.max(categoriesFlow.height + categoriesFlow.keptAbove * 2 + Kirigami.Units.gridUnit * 2, homeView.availableHeight)
 
-                // The four main categories as a 2 x 2 grid of big cards between the curtains (Anime
-                // and Cartoons above, Live Action and Movies below: the library folders of those
-                // names), any other category in a row of smaller cards under it, and under that,
-                // small and quiet, the "Elegance" tile.
+                // The categories (the folders in use) as a grid of big cards between the curtains,
+                // all the same size.
                 Column {
                     id: categoriesFlow
 
-                    readonly property var mainNames: ["anime", "cartoons", "liveaction", "movies"]
-                    // (a name without case, spaces and punctuation)
-                    function plainName(name: string) : string {
-                        return name.toLowerCase().replace(/[^a-z0-9]/g, "")
-                    }
-                    // categories that have something in them
-                    readonly property var filled: library.categories.filter(category => category.titles.length > 0)
-                    // the four of the grid, in its order (those that are there)
-                    readonly property var mainOnes: {
-                        const found = []
-                        for (const wanted of mainNames) {
-                            const category = filled.find(entry => plainName(entry.name) === wanted && !found.includes(entry))
-                            if (category) {
-                                found.push(category)
-                            }
+                    // one card for each folder in use, in the order chosen for them
+                    readonly property var shown: library.categories
+                    // 2 across up to 4 cards (2 x 2), 3 up to 9, then 4: they wrap to more rows
+                    readonly property int columns: shown.length <= 1 ? 1 : (shown.length <= 4 ? 2 : (shown.length <= 9 ? 3 : 4))
+                    readonly property int rows: Math.max(1, Math.ceil(shown.length / columns))
+                    // the rows of cards: [[category, …], …]
+                    readonly property var cardRows: {
+                        const result = []
+                        for (let i = 0; i < shown.length; i += columns) {
+                            result.push(shown.slice(i, i + columns))
                         }
-                        return found
+                        return result
                     }
-                    readonly property var others: filled.filter(category => !mainOnes.includes(category))
-                    readonly property int columns: Math.min(2, Math.max(1, mainOnes.length))
-                    readonly property int rows: Math.ceil(mainOnes.length / 2)
 
                     // between the curtains
                     readonly property real maxWidth: Math.max(Kirigami.Units.gridUnit * 10,
                                                               homeView.availableWidth - backdrop.sideWidth * 2 - Kirigami.Units.gridUnit * 2)
                     readonly property real gap: Tuning.values.homeTileGap
-                    // the small cards under the grid: a part of a big one's size
+                    // Under the grid there was once a row with a small card (a part of a big one's
+                    // size). The cards keep the size and the place they had with it.
                     readonly property real smallShare: 0.42
-                    readonly property int belowRows: others.length > 0 ? 2 : 1
+                    readonly property int belowRows: 1
                     // The big cards (16:9), all the same size: as big as the width between the
-                    // curtains allows, and the height, so that the grid and what is under it are
-                    // seen at once (in a small window they stay readable and the page scrolls).
+                    // curtains allows, and the height, so that the grid is seen at once (in a
+                    // small window they stay readable and the page scrolls).
                     readonly property int tileWidth: {
                         const byWidth = (maxWidth - gap * (columns - 1)) / columns
                         const room = homeView.availableHeight - Kirigami.Units.gridUnit * 2 - gap * (rows - 1 + belowRows)
@@ -1262,9 +1505,13 @@ Item {
                         return Math.round(Math.max(Kirigami.Units.gridUnit * 7, Math.min(byWidth, byHeight)))
                     }
                     readonly property int smallWidth: Math.round(Math.max(Kirigami.Units.gridUnit * 6, tileWidth * smallShare))
+                    // (how far up the grid stays, as when that row was under it)
+                    readonly property real keptAbove: (Math.round(smallWidth * 9 / 16) + gap) / 2
 
                     anchors.centerIn: parent
-                    anchors.verticalCenterOffset: Tuning.values.homeTopOffset
+                    anchors.verticalCenterOffset: Tuning.values.homeTopOffset - keptAbove
+                    // packs put into the presets folder since the last time are added (the folder is only read)
+                    Component.onCompleted: Qt.callLater(PresetStore.syncFolder)
                     spacing: gap
 
                     component CategoryEntry : Item {
@@ -1287,6 +1534,7 @@ Item {
                             id: categoryCard
 
                             visible: root.categoryCards
+                            playing: root.nowPlayingLit[categoryItem.modelData.path] === true
                             name: categoryItem.modelData.name
                             countText: {
                                 if (categoryItem.modelData.movies) {
@@ -1323,73 +1571,23 @@ Item {
                         }
                     }
 
-                    // the 2 x 2 grid
-                    Grid {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        columns: categoriesFlow.columns
-                        spacing: categoriesFlow.gap
-                        visible: categoriesFlow.mainOnes.length > 0
+                    // the cards, row by row (a last row that is not full sits in the middle)
+                    Repeater {
+                        model: categoriesFlow.cardRows
 
-                        Repeater {
-                            model: categoriesFlow.mainOnes
+                        Row {
+                            id: cardRow
 
-                            CategoryEntry {}
-                        }
-                    }
+                            required property var modelData
 
-                    // any other category: a row of smaller cards
-                    Flow {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(categoriesFlow.maxWidth,
-                                        categoriesFlow.others.length * (categoriesFlow.smallWidth + spacing) - spacing)
-                        spacing: categoriesFlow.gap
-                        visible: categoriesFlow.others.length > 0
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: categoriesFlow.gap
 
-                        Repeater {
-                            model: categoriesFlow.others
+                            Repeater {
+                                model: cardRow.modelData
 
-                            CategoryEntry {
-                                tileWidth: categoriesFlow.smallWidth
+                                CategoryEntry {}
                             }
-                        }
-                    }
-
-                    // "Elegance": the home of all the icon presets. Not one of the categories: a
-                    // smaller tile under them (the top bar's button goes there from everywhere).
-                    CategoryCard {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        name: "Elegance"
-                        accent: "#E0B65A"
-                        countText: eleganceTile.count === 1 ? "1 preset" : "%1 presets".arg(eleganceTile.count)
-                        posterUrls: eleganceTile.pictures
-                        cardWidth: categoriesFlow.smallWidth
-                        onActivated: {
-                            if (root.navigationAllowed()) {
-                                root.openElegance(false)
-                            }
-                        }
-
-                        QtObject {
-                            id: eleganceTile
-
-                            // (read again whenever a preset is added)
-                            readonly property var groups: root.presetRevision < 0 ? [] : PresetStore.overview(library.categories)
-                            readonly property int count: groups.reduce((sum, group) => sum + group.packs.length, 0)
-                            // the pictures of the newest pack of each show
-                            readonly property var pictures: {
-                                const urls = []
-                                for (const group of groups) {
-                                    if (group.packs.length > 0) {
-                                        for (const url of group.packs[0].previews) {
-                                            urls.push(url)
-                                        }
-                                    }
-                                }
-                                return urls
-                            }
-
-                            // packs put into the presets folder since the last time are added (the folder is only read)
-                            Component.onCompleted: Qt.callLater(PresetStore.syncFolder)
                         }
                     }
                 }
@@ -1405,8 +1603,6 @@ Item {
             sideMargin: backdrop.sideWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
-            onAddRequested: presetDialogs.pickFile()
-            onBrowseRequested: presetBrowser.open()
             onShowRequested: (categoryPath, showPath) => {
                 if (!root.navigationAllowed()) {
                     return
@@ -1485,6 +1681,9 @@ Item {
                             visible: !tile.collection
                             // a movie shows how far it was watched
                             progressPath: root.moviesShown && !tile.collection ? tile.modelData.path : ""
+                            // the playing movie, or the show that what is playing belongs to
+                            playing: (progressPath !== "" && progressPath === root.nowPlayingPath)
+                                     || (!tile.collection && root.nowPlayingLit[tile.modelData.path] === true)
                             posterWidth: showsGrid.posterWidth
                             name: tile.numberedName
                             // a chosen or downloaded poster, else an image found in the title's folder
@@ -1498,7 +1697,7 @@ Item {
                                     path: tile.modelData.path,
                                     name: tile.modelData.name,
                                     firstVideo: tile.modelData.firstVideo,
-                                    category: root.currentCategory.name,
+                                    category: root.currentCategory.hint ?? root.currentCategory.name,
                                     poster: true,
                                     kind: root.moviesShown ? "Movie" : "Show",
                                     where: root.whereText(),
@@ -1515,6 +1714,7 @@ Item {
                             anchors.bottom: parent.bottom
                             active: tile.collection
                             sourceComponent: SeasonTile {
+                                playing: root.nowPlayingLit[tile.modelData.path] === true
                                 tileWidth: showsGrid.posterWidth
                                 name: tile.numberedName
                                 icon: tile.modelData.icon ?? ""
@@ -1573,23 +1773,20 @@ Item {
                         required property int index
 
                         progressPath: modelData.path
+                        playing: progressPath === root.nowPlayingPath
                         posterWidth: collectionGrid.posterWidth
                         name: "%1. %2".arg(index + 1).arg(modelData.name)
                         poster: {
                             posters.revision
                             return posters.posterFor(modelData.path)
                         }
-                        onActivated: {
-                            if (root.navigationAllowed()) {
-                                root.playRequested(movieTile.modelData.path)
-                            }
-                        }
+                        onActivated: root.openMovie(movieTile.modelData)
                         onContextMenuRequested: {
                             tileMenu.item = {
                                 path: movieTile.modelData.path,
                                 name: movieTile.modelData.name,
                                 firstVideo: movieTile.modelData.path,
-                                category: root.currentCategory.name,
+                                category: root.currentCategory.hint ?? root.currentCategory.name,
                                 poster: true,
                                 kind: "Movie",
                                 where: root.whereText(),
@@ -1668,7 +1865,7 @@ Item {
                 readonly property real stageRight: Math.max(stageLeft, root.width - curtainShown)
                 readonly property real stageTop: 0
                 // (the height of the page, not asked from the scroll view: its size follows this item's)
-                readonly property real stageBottom: Math.max(0, root.height - libraryToolBar.height)
+                readonly property real stageBottom: Math.max(0, root.height - root.topHeight)
                 // the first and the last column keep their distance to the curtains, the first and the
                 // last row to the top and the bottom; when it gets tight, only the gaps between shrink
                 readonly property real firstX: stageLeft + root.loneSpotEdgeInset
@@ -1810,6 +2007,7 @@ Item {
                         icon: shownPicture.icon
                         episodeCount: modelData.episodes.length
                         current: index === root.resumeSeasonIndex
+                        playing: root.currentTitle !== null && root.nowPlayingLit[root.currentTitle.path + "#" + index] === true
                         tabLabel: root.hasTabLabels(root.currentTitle) ? root.tabLabelOf(modelData) : ""
                         // the colour the preset in use gives its labels
                         tabLabelColor: root.presetRevision >= 0 && root.currentTitle
@@ -1921,6 +2119,7 @@ Item {
                                 number: index + 1
                                 thumbnailWidth: root.episodeThumbWidth
                                 current: modelData.path === root.resumePath
+                                playing: modelData.path === root.nowPlayingPath
                                 thumbnails: episodeThumbnails
                                 onActivated: {
                                     if (root.navigationAllowed()) {
@@ -2075,7 +2274,7 @@ Item {
         }
 
         category: "SeasonTileSpots"
-        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/haruna/season-tile-spots.conf"
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/thegallery/season-tile-spots.conf"
     }
 
     QtObject {
@@ -2234,7 +2433,7 @@ Item {
         }
     }
 
-    // icon presets: saving a show as a pack, adding one, and the community's
+    // icon presets: saving a show as a pack, and adding one that was dropped on the window
     PresetDialogs {
         id: presetDialogs
 
@@ -2267,7 +2466,7 @@ Item {
             readonly property var spot: root.arrowSpots ? root.arrowSpots[side] : null
             // its middle: how far from its own edge of the window, and how far down. Kept on
             // the curtain, inside the window and under the bar.
-            readonly property real underBar: root.height - libraryToolBar.height
+            readonly property real underBar: root.height - root.topHeight
             readonly property real least: width / 2 + 2
             readonly property real farthest: Math.max(least, strip - width / 2)
             readonly property real lowest: Math.max(least, underBar - width / 2 - 2)
@@ -2284,13 +2483,13 @@ Item {
             width: Math.round(Math.max(30, Math.min(46, strip * 0.42)))
             height: width
             x: Math.round((pointsLeft ? fromEdge : root.width - fromEdge) - width / 2)
-            y: Math.round(libraryToolBar.height + fromBar - height / 2)
+            y: Math.round(root.topHeight + fromBar - height / 2)
             z: 5
             onClicked: root.arrowTo(target)
             onMenuRequested: arrowMenu.popup()
             onDragged: (middleX, middleY, alone) => {
                 const distance = Math.max(least, Math.min(farthest, pointsLeft ? middleX : root.width - middleX))
-                const down = Math.max(least, Math.min(lowest, middleY - libraryToolBar.height))
+                const down = Math.max(least, Math.min(lowest, middleY - root.topHeight))
                 const placed = {x: distance / strip, y: down / underBar}
                 // the other arrow: mirrored (as high, as far from its own edge), or left where it is
                 const other = pointsLeft ? "right" : "left"
@@ -2326,7 +2525,7 @@ Item {
         visible: root.arrowsMoving
         z: 6
         anchors.horizontalCenter: parent.horizontalCenter
-        y: libraryToolBar.height + Kirigami.Units.largeSpacing
+        y: root.topHeight + Kirigami.Units.largeSpacing
         width: Math.min(arrowsMovingRow.implicitWidth + Kirigami.Units.largeSpacing * 2, root.width - Kirigami.Units.largeSpacing * 2)
         height: arrowsMovingRow.implicitHeight + Kirigami.Units.smallSpacing * 2
         radius: 4
@@ -2374,12 +2573,6 @@ Item {
         }
     }
 
-    PresetBrowser {
-        id: presetBrowser
-
-        categories: library.categories
-    }
-
     // a preset pack (.zip) dropped on the library is checked and offered to be added
     DropArea {
         anchors.fill: parent
@@ -2393,6 +2586,177 @@ Item {
                 presetDialogs.check(file)
             }
         }
+    }
+
+    // another library, or other categories: back to the first page
+    Connections {
+        target: Libraries
+        function onFoldersChanged() {
+            root.eleganceOpen = false
+            root.currentTitle = null
+            root.currentGenrePath = ""
+            root.currentCategoryPath = ""
+        }
+        function onSetupRequested() {
+            root.setupOpen = true
+        }
+    }
+
+    // the drive of the library is not plugged in
+    Rectangle {
+        id: missingDrive
+
+        anchors.fill: parent
+        anchors.topMargin: libraryToolBar.height
+        visible: Libraries.hasLibrary && !Libraries.connected && !librarySetup.visible
+        color: Kirigami.Theme.backgroundColor
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            onWheel: wheel => wheel.accepted = true
+        }
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 30)
+            spacing: Kirigami.Units.largeSpacing
+
+            Kirigami.Icon {
+                source: "drive-removable-media"
+                implicitWidth: Kirigami.Units.iconSizes.huge
+                implicitHeight: Kirigami.Units.iconSizes.huge
+                opacity: 0.7
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Kirigami.Heading {
+                text: "%1 isn't connected".arg(Libraries.currentName)
+                level: 1
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                Layout.fillWidth: true
+            }
+
+            Label {
+                text: "Plug it in and your library comes back by itself, with everything as you left it.\n(%1)".arg(Libraries.currentRoot)
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                horizontalAlignment: Text.AlignHCenter
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+
+                Button {
+                    text: "Retry"
+                    icon.name: "view-refresh"
+                    onClicked: Libraries.retry()
+                }
+
+                Button {
+                    text: "Change drive…"
+                    icon.name: "drive-removable-media"
+                    onClicked: root.setupOpen = true
+                }
+            }
+        }
+    }
+
+    // A movie's page, over the grid it was opened from (the bar with Back stays).
+    MovieDetailPage {
+        id: movieDetail
+
+        anchors.fill: parent
+        anchors.topMargin: root.topHeight
+        visible: root.detailMovie !== null && !root.eleganceOpen && !root.setupOpen
+        path: root.detailVideo
+        name: root.detailMovie ? root.detailMovie.name : ""
+        fileYear: root.detailMovie ? (root.detailMovie.year ?? "") : ""
+        poster: {
+            posters.revision
+            return root.detailMovie ? posters.posterFor(root.detailMovie.path) : ""
+        }
+        progress: root.detailProgress
+        position: root.detailPosition
+        onPlayRequested: root.playRequested(root.detailVideo)
+        onPlayFromStartRequested: root.playFromStartRequested(root.detailVideo)
+        onBackRequested: root.goBack()
+        onContextMenuRequested: {
+            tileMenu.item = root.movieMenuItem(root.detailMovie)
+            tileMenu.popup()
+        }
+    }
+
+    // the page closes when the library goes elsewhere, or the movie is no longer in it
+    Connections {
+        target: root
+        function onCurrentCategoryPathChanged() {
+            root.detailMovie = null
+        }
+        function onCurrentGenrePathChanged() {
+            root.detailMovie = null
+        }
+        function onCurrentTitleChanged() {
+            root.detailMovie = null
+        }
+        function onMovieIndexChanged() {
+            if (root.detailMovie !== null && !root.movieIndex[root.detailMovie.path]) {
+                root.detailMovie = null
+            }
+        }
+        // back from the player: how far it was watched now
+        function onVisibleChanged() {
+            root.refreshDetail()
+        }
+        function onNowPlayingUrlChanged() {
+            root.refreshDetail()
+        }
+    }
+
+    Connections {
+        target: WatchHistory
+        function onChanged() {
+            root.refreshDetail()
+        }
+    }
+
+    MoviesInDialog {
+        id: moviesInDialog
+    }
+
+    Menu {
+        id: getMoreMenu
+
+        MenuItem {
+            text: "Leave “Get more” out of this category"
+            icon.name: "list-remove"
+            onTriggered: Libraries.setFolderGetMore(root.currentCategory.path, false)
+        }
+    }
+
+    GetMoreDialog {
+        id: getMoreDialog
+
+        onMoviesInRequested: moviesInDialog.open()
+    }
+
+    // "Add Folder…": shows or movies, when the folder does not say
+    FolderKindDialog {
+        asker: "library"
+    }
+
+    // "Pick where your shows and movies are": the first time, and for "Change drive…"
+    LibrarySetup {
+        id: librarySetup
+
+        anchors.fill: parent
+        visible: !Libraries.hasLibrary || root.setupOpen
+        onFinished: root.setupOpen = false
     }
 
     ChangePosterDialog {

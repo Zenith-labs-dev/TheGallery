@@ -22,6 +22,8 @@ Item {
     // the poster (nothing if it was never started, full once watched). Empty for shows.
     property string progressPath: ""
     property real progress: progressPath !== "" ? WatchHistory.progress(progressPath) : 0
+    // the movie that is playing on the TV right now
+    property bool playing: false
 
     Connections {
         target: WatchHistory
@@ -48,11 +50,12 @@ Item {
         radius: 6
         // neutral placeholder: the name on a dark tile, shown until the poster is loaded
         color: "#121212"
-        border.width: mouseArea.containsMouse ? 3 : 1
-        border.color: mouseArea.containsMouse ? "#ffffff" : "#3c3c3c"
-        shadow.size: 14
-        shadow.yOffset: 3
-        shadow.color: Qt.rgba(0, 0, 0, 0.7)
+        border.width: root.playing ? 4 : (mouseArea.containsMouse ? 3 : 1)
+        border.color: mouseArea.containsMouse ? "#ffffff" : (root.playing ? "#5ad2d2" : "#3c3c3c")
+        // (the playing one glows in the accent colour)
+        shadow.size: root.playing ? 24 : 14
+        shadow.yOffset: root.playing ? 0 : 3
+        shadow.color: root.playing ? Qt.rgba(0.35, 0.82, 0.82, 0.85) : Qt.rgba(0, 0, 0, 0.7)
         source: root.poster
         sourceSize.width: root.posterWidth * 2
         sourceSize.height: root.posterWidth * 3
