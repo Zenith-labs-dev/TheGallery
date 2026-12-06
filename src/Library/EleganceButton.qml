@@ -18,6 +18,8 @@ ToolButton {
     property bool selected: false
     // (the button is always just its icon; kept for the bars that set it)
     property bool compact: false
+    // (no tooltip while a button of the bar is dragged)
+    property bool tipShown: true
 
     text: "Presets"
     display: AbstractButton.IconOnly
@@ -47,6 +49,6 @@ ToolButton {
     focusPolicy: Qt.NoFocus
 
     ToolTip.text: root.selected ? "Presets: back to where you were" : "Presets"
-    ToolTip.visible: hovered
+    ToolTip.visible: hovered && root.tipShown
     ToolTip.delay: Kirigami.Units.toolTipDelay
 }

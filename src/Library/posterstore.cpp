@@ -292,6 +292,22 @@ QVariantMap PosterStore::matchInfo(const QString &path) const
 void PosterStore::ensurePosters(const QVariantList &titles)
 {
     const bool wasBusy = busy();
+    // what is waiting for something that is no title any more is not looked up
+    if (!m_jobs.isEmpty()) {
+        QSet<QString> wanted;
+        for (const auto &item : titles) {
+            wanted.insert(item.toMap().value(u"path"_s).toString());
+        }
+        QQueue<Job> kept;
+        for (const auto &job : std::as_const(m_jobs)) {
+            if (wanted.contains(job.path)) {
+                kept.enqueue(job);
+            } else {
+                m_queuedPaths.remove(job.path);
+            }
+        }
+        m_jobs = kept;
+    }
     for (const auto &item : titles) {
         const auto title = item.toMap();
         const auto path = title.value(u"path"_s).toString();

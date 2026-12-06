@@ -1047,6 +1047,18 @@ Item {
 
             Layout.fillWidth: true
 
+            // right-click on an empty part of the bar: its buttons back in their own order
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onPressed: mouse => {
+                    const spot = mapToItem(toolRow, mouse.x, mouse.y)
+                    const under = toolRow.childAt(spot.x, spot.y)
+                    mouse.accepted = under === null || under === eleganceSpacer
+                }
+                onClicked: barMenu.popup()
+            }
+
             RowLayout {
                 id: toolRow
 
@@ -1056,6 +1068,7 @@ Item {
                     id: backButton
 
                     BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "back"; bar: topBar }
 
                     text: KI18n.i18nc("@action:button go back one level in the library", "Back")
                     icon.name: "go-previous"
@@ -1070,6 +1083,8 @@ Item {
                 }
 
                 Kirigami.Heading {
+                    id: barTitle
+
                     text: root.currentTitle
                           ? (root.multiSeason && root.currentSeasonIndex >= 0
                              ? "%1  —  %2".arg(root.currentTitleName).arg(root.currentTitle.seasons[root.currentSeasonIndex].name)
@@ -1090,69 +1105,141 @@ Item {
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 2
                     // the controls come right after the title, what is left of the bar is after them
                     // (in a very narrow window it is cut short, the controls come first)
-                    Layout.maximumWidth: showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible
+                    Layout.maximumWidth: root.seasonFoldersShown
                                          ? root.width * (libraryToolBar.narrow ? (root.showPageShown ? 0.07 : 0.15) : 0.6)
                                          : root.width * 0.4
                 }
 
-                // right next to the title of a category grid or of a show's season folders;
-                // kept per category
-                PerRowBox {
-                    id: showsPerRowBox
+                // How many per row ("Movies per row", "Shows per row", "Episodes per row"), and on a
+                // show's page with season folders how large they are ("Folder size", right =
+                // larger; one setting for all shows): a small button with a grid on it, on the
+                // pages with such a grid; its slider and number come out under it when it is
+                // clicked, and are away again on every page.
+                ToolButton {
+                    id: perRowButton
 
-                    text: root.moviesShown ? "Movies per row" : "Shows per row"
-                    value: Tuning.showsPerRow
-                    onChosen: count => Tuning.setShowsPerRow(count)
-                    compact: libraryToolBar.narrow
-                    // it is the title that gives way when the bar is short of room
-                    Layout.minimumWidth: implicitWidth
-                    visible: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null)
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                }
+                    BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "perRow"; bar: topBar }
 
-                // on a show's page with season folders: how large the folders are (always five in
-                // a row), right = larger; one setting for all shows
-                PerRowBox {
-                    id: folderSizeBox
+                    // a category's grid (or a movie collection's), or a page of episodes
+                    readonly property bool shows: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null)
+                    readonly property bool episodes: root.currentTitle !== null && !root.seasonFoldersShown && !root.collectionShown
+                    readonly property bool folders: root.seasonFoldersShown
+                    readonly property string name: folders ? "Folder size"
+                                                           : episodes ? "Episodes per row" : (root.moviesShown ? "Movies per row" : "Shows per row")
 
-                    text: "Folder size"
-                    from: 1
-                    to: Tuning.seasonFolderSteps
-                    value: root.seasonLayout.size
-                    onChosen: count => root.setSeasonLayout("size" + root.seasonLayout.columns, count)
-                    compact: libraryToolBar.narrow
-                    Layout.minimumWidth: implicitWidth
-                    visible: root.seasonFoldersShown
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    visible: shows || episodes || folders
+                    // (no text of its own: the style would draw it, cut short, under the grid)
+                    Accessible.name: name
+                    checked: perRowPanel.visible
+                    onClicked: {
+                        if (perRowPanel.visible) {
+                            perRowPanel.close()
+                        } else {
+                            perRowPanel.openUnder()
+                        }
+                    }
+                    onVisibleChanged: perRowPanel.close()
+                    onNameChanged: perRowPanel.close()
+
+                    // a plain grid, drawn here so it looks the same with any icon theme
+                    contentItem: Item {
+                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitHeight: Kirigami.Units.iconSizes.smallMedium
+
+                        Grid {
+                            anchors.centerIn: parent
+                            columns: 3
+                            spacing: 2
+
+                            Repeater {
+                                model: 9
+
+                                Rectangle {
+                                    width: 4
+                                    height: 4
+                                    radius: 1
+                                    // Muon Dark: "buttons active", white on hover
+                                    color: perRowButton.hovered || perRowPanel.visible ? "#ffffff" : "#e1e1e1"
+                                }
+                            }
+                        }
+                    }
+
+                    ToolTip.text: name
+                    ToolTip.visible: hovered && !perRowPanel.visible && !topBar.dragging
+                    ToolTip.delay: Kirigami.Units.toolTipDelay
+
+                    Connections {
+                        target: topBar
+                        function onDraggingChanged() {
+                            perRowPanel.close()
+                        }
+                    }
+
+                    Popup {
+                        id: perRowPanel
+
+                        // (kept inside the window)
+                        property real shift: 0
+
+                        function openUnder() : void {
+                            const left = perRowButton.mapToItem(root, 0, 0).x
+                            shift = Math.min(0, root.width - Kirigami.Units.largeSpacing - left - implicitWidth)
+                            open()
+                        }
+
+                        x: shift
+                        y: perRowButton.height + Kirigami.Units.smallSpacing
+                        padding: Kirigami.Units.largeSpacing
+                        // (Esc closes it)
+                        focus: true
+                        // (a click on the button itself closes it there)
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                        enter: null
+                        exit: null
+
+                        // Muon Dark
+                        background: Rectangle {
+                            color: "#141414"
+                            radius: 4
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, 0.16)
+                        }
+
+                        contentItem: PerRowBox {
+                            text: perRowButton.name
+                            from: perRowButton.folders ? 1 : (perRowButton.episodes ? 3 : 4)
+                            to: perRowButton.folders ? Tuning.seasonFolderSteps : 12
+                            value: perRowButton.folders
+                                   ? root.seasonLayout.size
+                                   : perRowButton.episodes
+                                   // until a number is picked: how many fit now
+                                   ? (Tuning.episodesPerRow > 0 ? Tuning.episodesPerRow : Math.max(from, Math.min(to, root.episodesFitting)))
+                                   : Tuning.showsPerRow
+                            onChosen: count => {
+                                if (perRowButton.folders) {
+                                    root.setSeasonLayout("size" + root.seasonLayout.columns, count)
+                                } else if (perRowButton.episodes) {
+                                    Tuning.set("episodesPerRow", count)
+                                } else {
+                                    Tuning.setShowsPerRow(count)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // season folders per row: 4 or 5, each layout with its own folder size and spots
                 ColumnsToggle {
+                    id: columnsToggle
+
                     value: root.seasonLayout.columns
                     onChosen: count => root.setSeasonLayout("columns", count)
                     compact: libraryToolBar.width < Kirigami.Units.gridUnit * 64
                     visible: root.seasonFoldersShown
                     Layout.minimumWidth: implicitWidth
                     Layout.leftMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing
-                    // level with the slider's ruler: its number is below that
-                    Layout.bottomMargin: 12
-                }
-
-                // the same on the pages with episodes; one setting for all of them
-                PerRowBox {
-                    id: episodesPerRowBox
-
-                    text: "Episodes per row"
-                    from: 3
-                    // until a number is picked: how many fit now
-                    value: Tuning.episodesPerRow > 0 ? Tuning.episodesPerRow
-                                                     : Math.max(from, Math.min(to, root.episodesFitting))
-                    onChosen: count => Tuning.set("episodesPerRow", count)
-                    compact: libraryToolBar.narrow
-                    // it is the title that gives way when the bar is short of room
-                    Layout.minimumWidth: implicitWidth
-                    visible: root.currentTitle !== null && !root.seasonFoldersShown && !root.collectionShown
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
                 }
 
                 // The look of the season folders: two joined boxes, Plain and Labelled ("SE 01").
@@ -1161,13 +1248,11 @@ Item {
 
                     // on the library's first page, and on a show's page: greyed out there
                     // unless a preset is switched on for the show (the labels come with a preset)
-                    visible: root.showPageShown && !episodesPerRowBox.visible
+                    visible: root.showPageShown && !perRowButton.episodes
                     applies: root.presetOn(root.currentTitle)
                     compact: libraryToolBar.width < Kirigami.Units.gridUnit * (root.showPageShown ? 64 : 40)
                     Layout.minimumWidth: implicitWidth
                     Layout.leftMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing * 2
-                    // level with the slider's ruler: its number is below that
-                    Layout.bottomMargin: showsPerRowBox.visible || folderSizeBox.visible ? 12 : 0
                 }
 
                 // (where the Elegance button would start with no gap before it; and, never seen, the
@@ -1194,19 +1279,46 @@ Item {
                 EleganceButton {
                     id: eleganceButton
 
+                    tipShown: !topBar.dragging
+
                     BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "brush"; bar: topBar }
 
                     readonly property real least: Kirigami.Units.largeSpacing
-                    // what the things on the right of the bar need
+                    // Where it was dragged to on the bar (see TopBarLayout): right of the bar's
+                    // empty stretch it is one of the buttons there, with no gap of its own; and
+                    // the gap after the Plain / SE 01 control is only for the spot right after it.
+                    readonly property bool onRight: topBar.indexOf("brush") > topBar.indexOf("spacer")
+                    readonly property bool afterLabels: topBar.order[topBar.indexOf("brush") - 1] === "tabLabel"
+                    // On the Presets page it is held where it was. Right of the empty stretch
+                    // that is a shift of what is drawn (the row places it from the right there),
+                    // as long as nothing else is at that spot.
+                    readonly property real heldShift: {
+                        if (!root.eleganceOpen || !onRight) {
+                            return 0
+                        }
+                        const left = root.eleganceHeldX - toolRow.spacing
+                        const right = root.eleganceHeldX + width + elegancePageName.width + toolRow.spacing * 2
+                        const mine = [eleganceAnchor, eleganceButton, elegancePageName, eleganceSpacer]
+                        for (const item of toolRow.children) {
+                            if (!mine.includes(item) && item.visible && item.width > 0 && item.x < right && item.x + item.width > left) {
+                                return 0
+                            }
+                        }
+                        return root.eleganceHeldX - x
+                    }
+                    // what the things after it on the bar need
                     readonly property real rightWidth: {
+                        // (the order of the bar: the row's children follow it)
+                        const order = topBar.order
                         let total = 0
                         let after = false
                         for (const item of toolRow.children) {
-                            if (after && item.visible) {
+                            if (after && item.visible && item !== eleganceSpacer) {
                                 const preferred = item.Layout.preferredWidth > 0 ? item.Layout.preferredWidth : item.implicitWidth
                                 total += preferred + item.Layout.leftMargin + item.Layout.rightMargin + toolRow.spacing
                             }
-                            after = after || item === eleganceSpacer
+                            after = after || item === elegancePageName
                         }
                         return total
                     }
@@ -1215,16 +1327,19 @@ Item {
                     // the gap that is wanted
                     readonly property real wanted: root.eleganceOpen
                         ? root.eleganceHeldX - eleganceAnchor.x - toolRow.spacing
-                        : tabLabelBox.visible
-                          ? root.eleganceGap - toolRow.spacing * 2
-                          : root.eleganceHomeX - eleganceAnchor.x - toolRow.spacing
+                        : root.homeShown
+                          // (the first page: right after what is before it, wherever it is on the bar)
+                          ? least
+                          : tabLabelBox.visible && afterLabels
+                            ? root.eleganceGap - toolRow.spacing * 2
+                            : root.eleganceHomeX - eleganceAnchor.x - toolRow.spacing
 
                     selected: root.eleganceOpen
-                    compact: room < eleganceMeasure.implicitWidth + least
+                    compact: !onRight && room < eleganceMeasure.implicitWidth + least
                     // (held in its place on the Presets page, whatever is left of it)
-                    Layout.leftMargin: root.eleganceOpen ? wanted : Math.max(Math.min(wanted, room - implicitWidth), compact ? 0 : least)
-                    Layout.bottomMargin: root.eleganceOpen ? root.eleganceHeldBottom
-                                                           : showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible ? 12 : 0
+                    Layout.leftMargin: onRight ? 0
+                                               : root.eleganceOpen ? wanted : Math.max(Math.min(wanted, room - implicitWidth), compact ? 0 : least)
+                    Layout.bottomMargin: root.eleganceOpen ? root.eleganceHeldBottom : 0
                     onXChanged: {
                         if (root.homeShown) {
                             root.eleganceHomeX = x
@@ -1244,6 +1359,8 @@ Item {
 
                 // the name of the Presets page, to the right of its button
                 Kirigami.Heading {
+                    id: elegancePageName
+
                     visible: root.eleganceOpen
                     text: "Presets"
                     level: 2
@@ -1258,6 +1375,8 @@ Item {
 
                 // icon presets of the show that is open: its switch and "Save as preset"
                 PresetBox {
+                    id: presetBox
+
                     visible: root.showPageShown
                     path: root.showPageShown ? root.currentTitle.path : ""
                     name: root.showPageShown ? root.currentTitle.name : ""
@@ -1270,16 +1389,19 @@ Item {
                     onEquipRequested: (packId, packLabel) => presetEquipDialog.openFor(root.currentTitle.name, root.currentTitle.path, packId, packLabel)
                     Layout.minimumWidth: implicitWidth
                     Layout.rightMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing
-                    Layout.bottomMargin: showsPerRowBox.visible || episodesPerRowBox.visible || folderSizeBox.visible ? 12 : 0
                 }
 
                 Label {
+                    id: fetchingLabel
+
                     text: KI18n.i18nc("@info:status", "Fetching posters…")
                     visible: posters.busy && root.currentTitle === null
                     opacity: 0.7
                 }
 
                 BusyIndicator {
+                    id: busySpinner
+
                     running: library.scanning || posters.busy
                     visible: running
                     Layout.preferredHeight: Kirigami.Units.iconSizes.medium
@@ -1289,15 +1411,16 @@ Item {
                 // "Get more": the panel to look for more of what this category holds, under it
                 ToolButton {
                     BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "findMore"; bar: topBar }
 
                     id: getMoreButton
 
-                    text: "Get more"
+                    text: root.currentCategory ? Shop.findLabel(root.currentCategory.name, root.moviesShown) : ""
                     visible: root.getMoreShown
                     onClicked: getMoreDialog.openFor(root.currentCategory.name, root.moviesShown, getMoreButton)
 
                     ToolTip.text: "Find more for this category on Blu-ray"
-                    ToolTip.visible: hovered && !getMoreDialog.visible
+                    ToolTip.visible: hovered && !getMoreDialog.visible && !topBar.dragging
                     ToolTip.delay: Kirigami.Units.toolTipDelay
 
                     // right-click: leave it out of this category
@@ -1308,7 +1431,10 @@ Item {
                 }
 
                 ToolButton {
+                    id: rescanButton
+
                     BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "rescan"; bar: topBar }
 
                     text: KI18n.i18nc("@action:button scan the library folders again", "Rescan")
                     icon.name: "view-refresh"
@@ -1321,7 +1447,10 @@ Item {
                 }
 
                 ToolButton {
+                    id: addFolderButton
+
                     BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "addFolder"; bar: topBar }
 
                     text: KI18n.i18nc("@action:button", "Add Folder…")
                     icon.name: "folder-add"
@@ -1334,7 +1463,10 @@ Item {
 
                 // "Getting your movies in": what turning discs into files needs
                 ToolButton {
+                    id: moviesInButton
+
                     BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "info"; bar: topBar }
 
                     icon.name: "help-about"
                     display: AbstractButton.IconOnly
@@ -1343,7 +1475,7 @@ Item {
                     onClicked: moviesInDialog.open()
 
                     ToolTip.text: text
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered && !topBar.dragging
                     ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
@@ -1366,13 +1498,16 @@ Item {
 
                 // "Donate": on every page of the library, just left of the gear
                 ToolButton {
+                    id: donateButton
+
                     BarOutline { barHeight: root.barButtonHeight }
+                    BarDragArea { key: "donate"; bar: topBar }
 
                     text: "Donate"
                     onClicked: Links.open(Links.donation)
 
                     ToolTip.text: "Don't hate, donate."
-                    ToolTip.visible: hovered
+                    ToolTip.visible: hovered && !topBar.dragging
                     ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
@@ -1416,17 +1551,71 @@ Item {
                         }
                     }
 
-                    MouseArea {
+                    BarDragArea {
                         id: settingsMouseArea
 
-                        anchors.fill: parent
+                        key: "gear"
+                        bar: topBar
+                        isButton: false
                         hoverEnabled: true
-                        onClicked: root.settingsRequested()
+                        onActivated: root.settingsRequested()
                     }
 
                     ToolTip.text: KI18n.i18nc("@info:tooltip", "Settings")
-                    ToolTip.visible: settingsMouseArea.containsMouse
+                    ToolTip.visible: settingsMouseArea.containsMouse && !topBar.dragging
                     ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+            }
+
+            // (the Presets button held in its place on the Presets page, and the page's name with it)
+            Translate {
+                id: brushShift
+
+                x: eleganceButton.heldShift
+            }
+
+            Translate {
+                id: pageNameShift
+
+                x: eleganceButton.heldShift
+            }
+
+            // The order of the bar: its buttons are dragged along it (pressed and held first),
+            // the order is kept, and is the same on every page.
+            TopBarLayout {
+                id: topBar
+
+                anchors.fill: toolRow
+                row: toolRow
+                blocks: [
+                    { key: "back", items: [backButton] },
+                    { key: "title", items: [barTitle] },
+                    { key: "perRow", items: [perRowButton] },
+                    { key: "columns", items: [columnsToggle] },
+                    { key: "tabLabel", items: [tabLabelBox] },
+                    { key: "brush", items: [eleganceAnchor, eleganceButton, elegancePageName], geom: [eleganceButton, elegancePageName] },
+                    { key: "spacer", items: [eleganceSpacer] },
+                    { key: "presetBox", items: [presetBox] },
+                    { key: "fetching", items: [fetchingLabel] },
+                    { key: "busy", items: [busySpinner] },
+                    { key: "findMore", items: [getMoreButton] },
+                    { key: "rescan", items: [rescanButton] },
+                    { key: "addFolder", items: [addFolderButton] },
+                    { key: "info", items: [moviesInButton] },
+                    { key: "switcher", items: [librarySwitcher] },
+                    { key: "donate", items: [donateButton] },
+                    { key: "gear", items: [settingsButton] },
+                ]
+                extras: [
+                    { item: eleganceButton, transform: brushShift },
+                    { item: elegancePageName, transform: pageNameShift },
+                ]
+                // (the two sliders that were on the bar are one button now)
+                renamed: ({ showsPerRow: "perRow" })
+                saved: LibrarySettings.topBarOrder
+                onChanged: order => {
+                    LibrarySettings.topBarOrder = order
+                    LibrarySettings.save()
                 }
             }
         }
@@ -1473,10 +1662,18 @@ Item {
                 Column {
                     id: categoriesFlow
 
-                    // one card for each folder in use, in the order chosen for them
-                    readonly property var shown: library.categories
-                    // 2 across up to 4 cards (2 x 2), 3 up to 9, then 4: they wrap to more rows
-                    readonly property int columns: shown.length <= 1 ? 1 : (shown.length <= 4 ? 2 : (shown.length <= 9 ? 3 : 4))
+                    // one card for each folder in use, in the order chosen for them; not the
+                    // ones that were hidden from this page (they stay in the library)
+                    readonly property var shown: {
+                        const same = path => path.replace(/\/+$/, "")
+                        const hidden = Libraries.folders.filter(folder => folder.hidden === true).map(folder => same(folder.path))
+                        const cards = library.categories.filter(category => !hidden.includes(same(category.path)))
+                        // (never an empty page)
+                        return cards.length > 0 ? cards : library.categories
+                    }
+                    // up to 3 cards in one row, 4 as 2 x 2, 3 across up to 9, then 4: they wrap to more rows
+                    readonly property int columns: shown.length <= 3 ? Math.max(1, shown.length)
+                                                                     : (shown.length === 4 ? 2 : (shown.length <= 9 ? 3 : 4))
                     readonly property int rows: Math.max(1, Math.ceil(shown.length / columns))
                     // the rows of cards: [[category, …], …]
                     readonly property var cardRows: {
@@ -1551,6 +1748,17 @@ Item {
                             }
                             cardWidth: categoryItem.tileWidth
                             onActivated: categoryItem.open()
+                        }
+
+                        // right-click: hide the card from this page
+                        MouseArea {
+                            anchors.fill: parent
+                            z: 1
+                            acceptedButtons: Qt.RightButton
+                            onClicked: {
+                                homeCardMenu.path = categoryItem.modelData.path
+                                homeCardMenu.popup()
+                            }
                         }
 
                         // the earlier look: the folder's own icon (set in the file manager)
@@ -2727,6 +2935,42 @@ Item {
 
     MoviesInDialog {
         id: moviesInDialog
+    }
+
+    Menu {
+        id: homeCardMenu
+
+        property string path: ""
+
+        MenuItem {
+            text: "Hide from home"
+            icon.name: "view-hidden"
+            // (one card always stays)
+            enabled: Libraries.folders.filter(folder => !folder.hidden).length > 1
+            onTriggered: {
+                const same = path => path.replace(/\/+$/, "")
+                const folder = Libraries.folders.find(entry => same(entry.path) === same(homeCardMenu.path))
+                if (folder) {
+                    Libraries.setFolderHidden(folder.path, true)
+                }
+            }
+        }
+
+        MenuItem {
+            text: "Show it again in Settings"
+            enabled: false
+        }
+    }
+
+    Menu {
+        id: barMenu
+
+        MenuItem {
+            text: "Reset top bar layout"
+            icon.name: "edit-reset"
+            enabled: !topBar.isDefault
+            onTriggered: topBar.reset()
+        }
     }
 
     Menu {

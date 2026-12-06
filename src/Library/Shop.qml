@@ -50,6 +50,23 @@ QtObject {
         return "TV series on Blu-ray"
     }
 
+    // what the "Get more" button of the top bar says on a category's pages: "Find more
+    // movies" for a category of movies, "Find more anime" / "Find more cartoons" for the
+    // ones called that, "Find more shows" for every other
+    function findLabel(category: string, movies: bool) : string {
+        const name = category.toLowerCase()
+        if (movies) {
+            return "Find more movies"
+        }
+        if (name.indexOf("anime") >= 0) {
+            return "Find more anime"
+        }
+        if (name.indexOf("cartoon") >= 0) {
+            return "Find more cartoons"
+        }
+        return "Find more shows"
+    }
+
     function browse(category: string, movies: bool) : string {
         return root.search(root.browseWords(category, movies))
     }

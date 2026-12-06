@@ -73,7 +73,9 @@ public:
     // name with a word that looks like two typed together taken apart, see the .cpp
     static QStringList unjoinedNames(const QString &name);
 
-    // titles: list of { path, name, category }; looks up posters for the ones that have none yet
+    // titles: all the titles of the library, list of { path, name, category }; looks up posters
+    // for the ones that have none yet. Lookups still waiting for something that is not a title
+    // any more (another library, a folder changed between Shows and Movies) are dropped.
     Q_INVOKABLE void ensurePosters(const QVariantList &titles);
 
     // "Change poster…" dialog

@@ -23,6 +23,7 @@ qt_add_qml_module(library
         icons/presets-brush.svg
     QML_FILES
         Backdrop.qml
+        BarDragArea.qml
         BarOutline.qml
         CategoryCard.qml
         CategoryTile.qml
@@ -33,6 +34,7 @@ qt_add_qml_module(library
         SeasonTile.qml
         TabLabel.qml
         TabLabelBox.qml
+        TopBarLayout.qml
         PresetBox.qml
         PresetDialogs.qml
         ColumnsToggle.qml
@@ -65,6 +67,7 @@ qt_add_qml_module(library
         posterstore.cpp
         tuningstore.h
         tuningstore.cpp
+        itemorder.h
         titlesuggest.h
         titlesuggest.cpp
         movieinfo.h
@@ -85,6 +88,7 @@ target_link_libraries(library PRIVATE
     Qt6::Gui
     Qt6::Network
     Qt6::Qml
+    Qt6::Quick
 
     KF6::ConfigCore
     KF6::ConfigGui

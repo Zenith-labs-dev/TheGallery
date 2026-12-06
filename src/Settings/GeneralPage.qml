@@ -253,7 +253,8 @@ SettingsBasePage {
                     // the name on the card: saved with Enter, or when clicking elsewhere
                     TextField {
                         text: libraryFolder.modelData.name
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                        // (a little narrower than it was: the row has one more button now)
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 8
                         onEditingFinished: {
                             if (text.trim() === "") {
                                 text = libraryFolder.modelData.name
@@ -267,11 +268,50 @@ SettingsBasePage {
                         ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
 
+                    // What the folder holds. Changing it makes the whole category be read anew, so
+                    // it is asked first, and the mouse wheel does not turn it (the page is
+                    // scrolled with the wheel, over these rows).
                     ComboBox {
+                        id: kindBox
+
+                        function reset() : void {
+                            currentIndex = Qt.binding(() => libraryFolder.modelData.movies ? 1 : 0)
+                        }
+
                         model: ["Shows", "Movies"]
                         currentIndex: libraryFolder.modelData.movies ? 1 : 0
+                        wheelEnabled: false
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
-                        onActivated: index => Libraries.setFolderMovies(libraryFolder.modelData.path, index === 1)
+                        onActivated: index => {
+                            const movies = index === 1
+                            if (movies === libraryFolder.modelData.movies) {
+                                return
+                            }
+                            // shown as it is until the answer
+                            kindBox.reset()
+                            kindDialog.ask(libraryFolder.modelData.path, libraryFolder.modelData.name, movies)
+                        }
+                    }
+
+                    // its card on the library's first page: shown or hidden (it stays in the library)
+                    ToolButton {
+                        readonly property bool last: !libraryFolder.modelData.hidden
+                                                     && Libraries.folders.filter(folder => !folder.hidden).length <= 1
+
+                        icon.name: libraryFolder.modelData.hidden ? "view-hidden" : "view-visible"
+                        opacity: libraryFolder.modelData.hidden ? 0.5 : 1
+                        enabled: !last
+                        onClicked: Libraries.setFolderHidden(libraryFolder.modelData.path, !libraryFolder.modelData.hidden)
+
+                        HoverHandler {
+                            id: hideHover
+                        }
+
+                        ToolTip.text: last ? "The last card can't be hidden"
+                                           : libraryFolder.modelData.hidden ? "Hidden from the home screen. Click to show its card again."
+                                                                            : "Shown on the home screen. Click to hide its card; it stays in the library."
+                        ToolTip.visible: hideHover.hovered
+                        ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
 
                     ToolButton {
@@ -507,6 +547,26 @@ SettingsBasePage {
 
             ToolTip.text: fine ? "Where the “Donate” button of the library goes. Empty: the address built into the app."
                                : "Has to start with https://"
+            ToolTip.visible: hovered
+            ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
+        // the buttons of the library's top bar can be dragged along it: this puts them back
+        Item {
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 1
+        }
+
+        Button {
+            text: "Reset top bar layout"
+            icon.name: "edit-reset"
+            enabled: LibrarySettings.topBarOrder !== ""
+            onClicked: {
+                LibrarySettings.topBarOrder = ""
+                LibrarySettings.save()
+            }
+
+            ToolTip.text: "Puts the buttons of the library's top bar back in their usual order. To move one: press and hold it, then drag it along the bar."
             ToolTip.visible: hovered
             ToolTip.delay: Kirigami.Units.toolTipDelay
         }
@@ -1002,6 +1062,66 @@ SettingsBasePage {
         Item {
             Layout.preferredWidth: Kirigami.Units.gridUnit
             Layout.preferredHeight: Kirigami.Units.gridUnit
+        }
+    }
+
+    // "Shows" or "Movies" for a category: asked before it is changed. Cancel is the default.
+    Dialog {
+        id: kindDialog
+
+        property string path: ""
+        property string name: ""
+        property bool movies: false
+
+        function ask(path: string, name: string, movies: bool) : void {
+            kindDialog.path = path
+            kindDialog.name = name
+            kindDialog.movies = movies
+            kindDialog.open()
+        }
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 26)
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        title: kindDialog.movies ? "Change “%1” to Movies?".arg(kindDialog.name) : "Change “%1” to Shows?".arg(kindDialog.name)
+        onOpened: kindCancel.forceActiveFocus()
+
+        contentItem: Label {
+            text: kindDialog.movies
+                  ? "Every video file in “%1” is then treated as a movie of its own: its card and pages change, and a poster is looked up for each file. For a folder of shows that takes very long.\n\nYou can change it back here at any time. Nothing on the drive changes."
+                    .arg(kindDialog.name)
+                  : "The folders in “%1” are then treated as shows with seasons and episodes: its card and pages change.\n\nYou can change it back here at any time. Nothing on the drive changes."
+                    .arg(kindDialog.name)
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+
+        footer: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Button {
+                id: kindCancel
+
+                text: "Cancel"
+                onClicked: kindDialog.close()
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+            }
+
+            Button {
+                text: kindDialog.movies ? "Change to Movies" : "Change to Shows"
+                onClicked: {
+                    kindDialog.close()
+                    Libraries.setFolderMovies(kindDialog.path, kindDialog.movies)
+                }
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+            }
         }
     }
 }

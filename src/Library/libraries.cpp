@@ -492,7 +492,7 @@ void Libraries::load()
         for (const auto &folderValue : folders) {
             const auto folder = folderValue.toObject();
             entry.folders.append({folder.value(u"path"_s).toString(), folder.value(u"name"_s).toString(), folder.value(u"movies"_s).toBool(),
-                                  folder.value(u"getMore"_s).toBool(true)});
+                                  folder.value(u"getMore"_s).toBool(true), folder.value(u"hidden"_s).toBool(false)});
         }
         if (!entry.id.isEmpty() && !entry.root.isEmpty()) {
             m_entries.append(entry);
@@ -506,7 +506,8 @@ void Libraries::save() const
     for (const auto &entry : m_entries) {
         QJsonArray folders;
         for (const auto &folder : entry.folders) {
-            folders.append(QJsonObject{{u"path"_s, folder.path}, {u"name"_s, folder.name}, {u"movies"_s, folder.movies}, {u"getMore"_s, folder.getMore}});
+            folders.append(QJsonObject{{u"path"_s, folder.path}, {u"name"_s, folder.name}, {u"movies"_s, folder.movies}, {u"getMore"_s, folder.getMore},
+                                       {u"hidden"_s, folder.hidden}});
         }
         entries.append(QJsonObject{
             {u"id"_s, entry.id},
@@ -731,6 +732,7 @@ QVariantList Libraries::folders() const
             {u"name"_s, folder.name},
             {u"movies"_s, folder.movies},
             {u"getMore"_s, folder.getMore},
+            {u"hidden"_s, folder.hidden},
             {u"found"_s, QFileInfo(folder.path).isDir()},
         });
     }
@@ -1072,6 +1074,30 @@ void Libraries::setFolderGetMore(const QString &path, bool on)
             return;
         }
     }
+}
+
+bool Libraries::setFolderHidden(const QString &path, bool hidden)
+{
+    auto *entry = current();
+    if (!entry) {
+        return false;
+    }
+    const auto shown = std::count_if(entry->folders.cbegin(), entry->folders.cend(), [](const Folder &folder) {
+        return !folder.hidden;
+    });
+    for (auto &folder : entry->folders) {
+        if (folder.path == path && folder.hidden != hidden) {
+            // (one card always stays)
+            if (hidden && shown <= 1) {
+                return false;
+            }
+            folder.hidden = hidden;
+            // (nothing has to be read again for this)
+            apply(false);
+            return true;
+        }
+    }
+    return false;
 }
 
 void Libraries::moveFolder(const QString &path, int by)

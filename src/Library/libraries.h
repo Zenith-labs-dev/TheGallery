@@ -44,7 +44,7 @@ class Libraries : public QObject
     Q_PROPERTY(QString currentRoot READ currentRoot NOTIFY changed)
     // the drive (or folder) of the current library is there
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
-    // the categories of the current library, in their order: list of { path, name, movies, getMore, found }
+    // the categories of the current library, in their order: list of { path, name, movies, getMore, hidden, found }
     Q_PROPERTY(QVariantList folders READ folders NOTIFY changed)
     // why the last folder could not be added, empty when it could
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
@@ -56,6 +56,8 @@ public:
         bool movies{false};
         // the "Get more" button is in the top bar on it
         bool getMore{true};
+        // its card is not on the first page (it stays in the library, with all its settings)
+        bool hidden{false};
     };
 
     static Libraries *instance();
@@ -106,6 +108,9 @@ public:
     Q_INVOKABLE void setFolderMovies(const QString &path, bool movies);
     // the "Get more" button of a category, on or off
     Q_INVOKABLE void setFolderGetMore(const QString &path, bool on);
+    // The card of a category on the first page, hidden or shown. Only that: the category stays
+    // in the library. The last card that is shown can't be hidden (false then).
+    Q_INVOKABLE bool setFolderHidden(const QString &path, bool hidden);
     Q_INVOKABLE void moveFolder(const QString &path, int by);
     // looks for the drive of the current library again
     Q_INVOKABLE void retry();
