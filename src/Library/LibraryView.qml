@@ -387,13 +387,22 @@ Item {
     // The episode thumbnails. Until "Episodes per row" is picked they have the size set in the
     // code and as many as fit go in a row; with a number they scale to fill the width,
     // and the gap between them scales along.
+    // The arrows to the show before and after (ShowArrow): how large they are, and the room at
+    // each side of a page of episodes that is kept free for them, from the window's edge to
+    // the thumbnails, so that an arrow is never over a thumbnail.
+    readonly property int showArrowEdge: 14
+    readonly property int showArrowSize: Math.round(Math.max(30, Math.min(46, Math.max(backdrop.sideWidth, 48) * 0.42)))
+    readonly property int episodeSideRoom: showArrowEdge + showArrowSize + Kirigami.Units.largeSpacing
+    // (at the right the scrollbar's room is part of it)
+    readonly property int episodeRightRoom: Math.max(Kirigami.Units.largeSpacing, episodeSideRoom - showView.ScrollBar.vertical.width)
+
     // The width the episodes are laid out in: that of the page with the room of its scrollbar
     // always taken off, whether the scrollbar is there or not. (Laid out in the width that is
     // left next to the scrollbar, a page that just fits never settles: with the scrollbar the
     // thumbnails get smaller and the page shorter, so the scrollbar goes, so they get larger
     // and the page longer, so it comes back, without end.)
     readonly property real episodesWidth: showView.width - showView.ScrollBar.vertical.width
-                                          - seasonsView.leftMargin - seasonsView.rightMargin
+                                          - episodeSideRoom - episodeRightRoom
     readonly property int episodesFitting: Math.max(1, Math.floor((episodesWidth + Tuning.values.episodeGap)
                                                                   / (Tuning.values.episodeThumbSize + Tuning.values.episodeGap)))
     readonly property real episodeGapShare: Tuning.values.episodeGap / Tuning.values.episodeThumbSize
@@ -2307,8 +2316,6 @@ Item {
                 spacing: Tuning.values.seasonGap
                 topMargin: Kirigami.Units.largeSpacing
                 bottomMargin: Kirigami.Units.largeSpacing
-                leftMargin: Kirigami.Units.largeSpacing
-                rightMargin: Kirigami.Units.largeSpacing
                 // keep about a screen of seasons around the visible area alive
                 cacheBuffer: Math.max(0, height)
 
@@ -2323,7 +2330,9 @@ Item {
                         return tile ? episodesFlow.y + tile.y : 0
                     }
 
-                    width: root.episodesWidth
+                    // (the room for the arrows at the sides is inside each season, as padding)
+                    width: root.episodeSideRoom + root.episodesWidth
+                    leftPadding: root.episodeSideRoom
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading {
@@ -2338,7 +2347,7 @@ Item {
                     Flow {
                         id: episodesFlow
 
-                        width: parent.width
+                        width: root.episodesWidth
                         spacing: root.episodeGap
 
                         Repeater {
@@ -2699,7 +2708,9 @@ Item {
             required property int index
             readonly property real strip: Math.max(backdrop.sideWidth, 48)
             // (clear of the scroll bar at the right edge)
-            readonly property int edge: 14
+            readonly property int edge: root.showArrowEdge
+            // on a page of episodes: in the room kept free at the side, never over a thumbnail
+            readonly property bool besideEpisodes: showView.visible
             readonly property string side: pointsLeft ? "left" : "right"
             readonly property var spot: root.arrowSpots ? root.arrowSpots[side] : null
             // its middle: how far from its own edge of the window, and how far down. Kept on
@@ -2708,7 +2719,9 @@ Item {
             readonly property real least: width / 2 + 2
             readonly property real farthest: Math.max(least, strip - width / 2)
             readonly property real lowest: Math.max(least, underBar - width / 2 - 2)
-            readonly property real fromEdge: spot ? Math.max(least, Math.min(farthest, spot.x * strip)) : edge + width / 2
+            // (where it was put, and where it is shown: beside episodes always at the edge)
+            readonly property real placedFromEdge: spot ? Math.max(least, Math.min(farthest, spot.x * strip)) : edge + width / 2
+            readonly property real fromEdge: besideEpisodes ? edge + width / 2 : placedFromEdge
             readonly property real fromBar: spot ? Math.max(least, Math.min(lowest, spot.y * underBar)) : edge + height / 2
 
             visible: root.showPageShown && !root.eleganceOpen && root.arrowIndex >= 0
@@ -2718,7 +2731,7 @@ Item {
             endText: root.currentCategory
                      ? (pointsLeft ? "First show in %1" : "Last show in %1").arg(root.currentCategory.name)
                      : ""
-            width: Math.round(Math.max(30, Math.min(46, strip * 0.42)))
+            width: root.showArrowSize
             height: width
             x: Math.round((pointsLeft ? fromEdge : root.width - fromEdge) - width / 2)
             y: Math.round(root.topHeight + fromBar - height / 2)
@@ -2726,7 +2739,9 @@ Item {
             onClicked: root.arrowTo(target)
             onMenuRequested: arrowMenu.popup()
             onDragged: (middleX, middleY, alone) => {
-                const distance = Math.max(least, Math.min(farthest, pointsLeft ? middleX : root.width - middleX))
+                // (beside episodes it only moves up and down: how far from the edge it was put stays)
+                const distance = besideEpisodes ? placedFromEdge
+                                                : Math.max(least, Math.min(farthest, pointsLeft ? middleX : root.width - middleX))
                 const down = Math.max(least, Math.min(lowest, middleY - root.topHeight))
                 const placed = {x: distance / strip, y: down / underBar}
                 // the other arrow: mirrored (as high, as far from its own edge), or left where it is
@@ -2734,7 +2749,7 @@ Item {
                 const otherArrow = showArrows.itemAt(pointsLeft ? 1 : 0)
                 const spots = {}
                 spots[side] = placed
-                spots[other] = alone ? {x: otherArrow.fromEdge / strip, y: otherArrow.fromBar / underBar} : placed
+                spots[other] = alone ? {x: otherArrow.placedFromEdge / strip, y: otherArrow.fromBar / underBar} : placed
                 root.arrowSpots = spots
             }
             onDropped: root.saveArrowSpots()

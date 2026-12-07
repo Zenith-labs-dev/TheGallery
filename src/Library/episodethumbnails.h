@@ -23,6 +23,9 @@
  *
  * A thumbnail found there is used as is (that folder is only ever read).
  * A missing one is made with the same command, but saved in the app's own cache folder.
+ * A thumbnail whose frame says nothing (nearly all black, white or one flat colour: a fade,
+ * a flash) is replaced: other points of the video are tried and the first frame with a real
+ * picture is saved, in the app's own cache folder too (the file manager's is left as it is).
  * Videos are only read, nothing is written next to them.
  */
 class EpisodeThumbnails : public QObject
