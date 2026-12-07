@@ -186,17 +186,6 @@ ScrollView {
             Layout.fillWidth: true
         }
 
-        Label {
-            visible: root.packCount === 0
-            text: "No presets yet. Save one from a show's page with \"Save as preset\", "
-                  + "or put preset .zip files into %1.".arg(PresetStore.exportFolder)
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            opacity: 0.8
-            Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.gridUnit
-        }
-
         Repeater {
             // (no preset yet: the example)
             model: root.packCount === 0 ? root.exampleGroups : root.groups
@@ -247,6 +236,19 @@ ScrollView {
                             required property var modelData
                             // the example preset: only to look at
                             readonly property bool example: modelData.example === true
+                            // Preview, Open show and Export are all the same size: as wide as the longest
+                            // of their words needs (measured as text: a button's own width also counts
+                            // room for its shortcut letter, which differs from button to button)
+                            readonly property real buttonWidth: Math.ceil(longestLabel.advanceWidth) + Math.round(Kirigami.Units.smallSpacing * 3.5)
+                            readonly property real buttonHeight: Math.ceil(Math.max(previewButton.implicitHeight, openShowButton.implicitHeight,
+                                                                                    exportButton.implicitHeight))
+
+                            TextMetrics {
+                                id: longestLabel
+
+                                font: previewButton.font
+                                text: "Open show"
+                            }
 
                             width: Math.min(Kirigami.Units.gridUnit * 20, group.width)
                             height: tileColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
@@ -376,7 +378,11 @@ ScrollView {
 
                                     // every picture of it, large; changes nothing
                                     Button {
+                                        id: previewButton
+
                                         text: "Preview"
+                                        Layout.preferredWidth: tile.buttonWidth
+                                        Layout.preferredHeight: tile.buttonHeight
                                         onClicked: tile.example ? previewDialog.openExample(tile.modelData) : previewDialog.openFor(tile.modelData)
 
                                         ToolTip.text: "Look at all the pictures of this preset"
@@ -386,8 +392,11 @@ ScrollView {
 
                                     // to the show's page; greyed out when the show is not in the library
                                     Button {
+                                        id: openShowButton
+
                                         text: "Open show"
-                                        visible: !tile.example
+                                        Layout.preferredWidth: tile.buttonWidth
+                                        Layout.preferredHeight: tile.buttonHeight
                                         enabled: group.modelData.inLibrary
                                         onClicked: root.showRequested(group.modelData.categoryPath, group.modelData.showPath)
 
@@ -396,19 +405,29 @@ ScrollView {
                                             id: openShowHover
                                         }
 
-                                        ToolTip.text: "Not in your library"
+                                        ToolTip.text: tile.example ? "This is only an example" : "Not in your library"
                                         ToolTip.visible: !enabled && openShowHover.hovered
                                         ToolTip.delay: 500
                                     }
 
                                     // as "Export preset" of the right-click menu
                                     Button {
+                                        id: exportButton
+
                                         text: "Export"
-                                        visible: !tile.example
+                                        Layout.preferredWidth: tile.buttonWidth
+                                        Layout.preferredHeight: tile.buttonHeight
+                                        // (greyed out on the example: there is nothing to save)
+                                        enabled: !tile.example
                                         onClicked: root.exportPack(tile.modelData.id)
 
-                                        ToolTip.text: "Save this preset to Documents/Preset Exports"
-                                        ToolTip.visible: hovered
+                                        // (a greyed out button does not notice the mouse itself)
+                                        HoverHandler {
+                                            id: exportHover
+                                        }
+
+                                        ToolTip.text: tile.example ? "This is only an example" : "Save this preset to Documents/Preset Exports"
+                                        ToolTip.visible: exportHover.hovered
                                         ToolTip.delay: 500
                                     }
                                 }
