@@ -7,8 +7,10 @@
 
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
@@ -111,12 +113,49 @@ ScrollView {
             }
         }
 
-        Label {
-            text: "Got a preset .zip? Put it in your Presets folder, and it shows up here."
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            opacity: 0.6
+        Flow {
+            spacing: Kirigami.Units.smallSpacing
             Layout.fillWidth: true
+
+            Label {
+                id: gotZipLabel
+
+                width: Math.min(implicitWidth, parent.width)
+                text: "Got a preset .zip? Put it in your Presets folder, and it shows up here."
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                opacity: 0.6
+            }
+
+            // "Import preset…": picks a .zip and puts it there; quiet, as the line it stands by
+            Label {
+                id: importLink
+
+                text: "Import preset…"
+                textFormat: Text.PlainText
+                opacity: importHover.hovered || activeFocus ? 1 : 0.75
+                font.underline: true
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: "Import preset"
+                Accessible.onPressAction: importDialog.open()
+                Keys.onReturnPressed: importDialog.open()
+                Keys.onSpacePressed: importDialog.open()
+
+                HoverHandler {
+                    id: importHover
+
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    onTapped: importDialog.open()
+                }
+
+                ToolTip.text: "Pick a preset .zip someone sent you: it is added to your Presets folder"
+                ToolTip.visible: importHover.hovered
+                ToolTip.delay: 500
+            }
         }
 
         Label {
@@ -356,6 +395,15 @@ ScrollView {
             onTriggered: PresetStore.openFolder()
         }
 
+        MenuItem {
+            text: "Export preset…"
+            onTriggered: {
+                exportDialog.packId = tileMenu.pack.id
+                exportDialog.selectedFile = "%1/%2".arg(exportDialog.currentFolder).arg(PresetStore.shareName(tileMenu.pack.id))
+                exportDialog.open()
+            }
+        }
+
         MenuSeparator {}
 
         MenuItem {
@@ -434,10 +482,198 @@ ScrollView {
                     const result = PresetStore.remove(deleteDialog.pack.id)
                     deleteDialog.close()
                     if (!result.ok) {
+                        errorDialog.title = "The preset was not deleted"
                         errorDialog.text = result.error
                         errorDialog.open()
                     }
                 }
+            }
+        }
+    }
+
+    // ---- "Export preset…": a .zip to send to someone, saved where the user says ----
+    FileDialog {
+        id: exportDialog
+
+        property string packId: ""
+
+        title: "Export Preset"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Preset (*.zip)"]
+        defaultSuffix: "zip"
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DesktopLocation)
+        onAccepted: {
+            const result = PresetStore.shareTo(exportDialog.packId, exportDialog.selectedFile)
+            if (result.ok) {
+                savedDialog.file = result.file
+                savedDialog.open()
+            } else {
+                errorDialog.title = "The preset was not exported"
+                errorDialog.text = result.error
+                errorDialog.open()
+            }
+        }
+    }
+
+    Dialog {
+        id: savedDialog
+
+        property string file: ""
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 30)
+        modal: true
+        title: "Preset exported"
+
+        contentItem: Label {
+            text: "Saved to %1".arg(savedDialog.file)
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+        }
+
+        footer: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Button {
+                text: "Open folder"
+                icon.name: "folder-open"
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: PresetStore.openFolderOf(savedDialog.file)
+            }
+
+            Button {
+                text: "Close"
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: savedDialog.close()
+            }
+        }
+    }
+
+    // ---- "Import preset…": a .zip that was sent, checked and put into the Presets folder ----
+    function importPicked(file: url) : void {
+        const check = PresetStore.importCheck(file)
+        if (!check.ok) {
+            errorDialog.title = "This is not a preset"
+            errorDialog.text = check.error
+            errorDialog.open()
+            return
+        }
+        if (check.known) {
+            errorDialog.title = "Already in your presets"
+            errorDialog.text = "%1 is already here.".arg(check.title)
+            errorDialog.open()
+            return
+        }
+        if (check.same.length > 0) {
+            sameDialog.check = check
+            sameDialog.open()
+            return
+        }
+        root.importAdd(check.token, false)
+    }
+
+    function importAdd(token: string, replace: bool) : void {
+        const result = PresetStore.importAdd(token, replace)
+        if (!result.ok) {
+            errorDialog.title = "The preset was not added"
+            errorDialog.text = result.error
+            errorDialog.open()
+        }
+        // (it is in the list now)
+        root.reload()
+    }
+
+    FileDialog {
+        id: importDialog
+
+        title: "Import Preset"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Preset (*.zip)"]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
+        // (the dev build is not an installed app, and the system's picker hands such an app
+        // no file: there the app's own file window is used)
+        options: PresetStore.systemPickerGivesFiles ? 0 : FileDialog.DontUseNativeDialog
+        onAccepted: {
+            if (String(importDialog.selectedFile) === "") {
+                errorDialog.title = "The preset was not added"
+                errorDialog.text = "The file window did not hand over a file. Put the .zip into your Presets folder instead: it shows up here."
+                errorDialog.open()
+                return
+            }
+            root.importPicked(importDialog.selectedFile)
+        }
+    }
+
+    // a preset of that name is there: the user says which it is to be
+    Dialog {
+        id: sameDialog
+
+        // what PresetStore.importCheck returned
+        property var check: null
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 30)
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        title: "A preset with this name is already here"
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            Label {
+                text: sameDialog.check ? "Importing: %1\nAlready here: %2".arg(sameDialog.check.title)
+                                                                         .arg(sameDialog.check.same.map(pack => pack.title).join(", ")) : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Label {
+                text: "Replace: the one that is here goes to the Trash (so you can get it back), and a show that used it goes back to how it was. Keep both: the new one is added next to it."
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                opacity: 0.8
+                Layout.fillWidth: true
+            }
+        }
+
+        footer: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Button {
+                text: "Replace"
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: {
+                    sameDialog.close()
+                    root.importAdd(sameDialog.check.token, true)
+                }
+            }
+
+            Button {
+                text: "Keep both"
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: {
+                    sameDialog.close()
+                    root.importAdd(sameDialog.check.token, false)
+                }
+            }
+
+            Button {
+                text: "Cancel"
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: sameDialog.close()
             }
         }
     }

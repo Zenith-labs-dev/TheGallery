@@ -17,7 +17,8 @@ import org.kde.kirigami as Kirigami
 
 // "Equip": copies the episode files of a folder into the season folders a preset describes.
 // First the whole list is shown: every file, where it will go, what is there already and what
-// can't be placed, with the total size and the free space. Nothing is copied before "Copy".
+// can't be placed, with the total size and the free space. "Copy" then asks once more, with
+// exactly the files that will be copied and where to: nothing is copied before that is answered.
 // The copying itself is PresetEquip's: it only creates season folders and copies videos into
 // them, the originals are only read.
 Dialog {
@@ -60,6 +61,20 @@ Dialog {
         root.outcome = null
         const onlySeason = scopeBox.currentIndex > 0 ? root.seasons[scopeBox.currentIndex - 1].number : -1
         root.plan = PresetEquip.plan(sourceField.text.trim(), targetField.text.trim(), root.seasons, onlySeason, root.libraryFolders)
+    }
+
+    // the files of the plan that will be copied, and the ones that are left out because a file
+    // of that name is there already (nothing is ever written over)
+    readonly property var toCopy: plan !== null && plan.ok ? plan.items.filter(item => item.status === "copy") : []
+    readonly property var toSkip: plan !== null && plan.ok ? plan.items.filter(item => item.status === "present" || item.status === "conflict") : []
+
+    function startCopying() : void {
+        root.doneFiles = 0
+        root.totalFiles = root.plan.copyCount
+        root.doneBytes = 0
+        root.totalBytes = root.plan.copyBytes
+        root.currentFile = ""
+        PresetEquip.copy(root.plan, targetField.text.trim(), root.libraryFolders)
     }
 
     readonly property bool canCopy: plan !== null && plan.ok && plan.copyCount > 0 && plan.enoughSpace && plan.writable
@@ -113,6 +128,114 @@ Dialog {
         }
     }
 
+    // Asked before every copying: exactly which files, into which folders, and how much it is.
+    Dialog {
+        id: confirmDialog
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 44)
+        height: Math.min(parent.height - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 30)
+        title: "Copy these files?"
+
+        footer: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Button {
+                text: "Copy"
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: {
+                    confirmDialog.close()
+                    root.startCopying()
+                }
+            }
+
+            Button {
+                text: "Cancel"
+                focus: true
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: confirmDialog.close()
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Label {
+                text: {
+                    const lines = ["%1, %2 in total, will be copied into:".arg(root.toCopy.length === 1 ? "1 file" : "%1 files".arg(root.toCopy.length))
+                                                                          .arg(root.plan && root.plan.ok ? root.plan.copyText : ""),
+                                   targetField.text.trim()]
+                    if (root.plan && root.plan.ok && root.plan.newFolders.length > 0) {
+                        lines.push("Folders that will be created there: %1".arg(root.plan.newFolders.join(", ")))
+                    }
+                    return lines.join("\n")
+                }
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            ListView {
+                id: confirmList
+
+                clip: true
+                // (the files to copy, then the ones that are skipped)
+                model: root.toCopy.concat(root.toSkip)
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+
+                ScrollBar.vertical: ScrollBar {}
+
+                delegate: RowLayout {
+                    id: confirmRow
+
+                    required property var modelData
+
+                    readonly property bool skipped: modelData.status !== "copy"
+
+                    width: confirmList.width - Kirigami.Units.gridUnit
+                    spacing: Kirigami.Units.largeSpacing
+                    opacity: skipped ? 0.6 : 1
+
+                    Label {
+                        text: confirmRow.modelData.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 12
+                    }
+
+                    Label {
+                        text: confirmRow.skipped ? "Skipped: a file of this name is already in " + confirmRow.modelData.folder
+                                                 : "→  " + confirmRow.modelData.folder
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: confirmRow.skipped ? "#e0b65a" : Kirigami.Theme.textColor
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 10
+                    }
+                }
+            }
+
+            Label {
+                text: (root.toSkip.length > 0 ? "%1 skipped, because a file of that name is already there. ".arg(root.toSkip.length === 1 ? "1 file is" : "%1 files are".arg(root.toSkip.length)) : "")
+                      + "Files are only copied: nothing is moved, renamed, deleted or written over, and the originals stay where they are."
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                Layout.fillWidth: true
+            }
+        }
+    }
+
     footer: RowLayout {
         spacing: Kirigami.Units.largeSpacing
 
@@ -121,18 +244,12 @@ Dialog {
         }
 
         Button {
-            text: "Copy"
+            text: "Copy…"
             visible: !PresetEquip.copying && root.outcome === null
             Layout.bottomMargin: Kirigami.Units.largeSpacing
             enabled: root.canCopy
-            onClicked: {
-                root.doneFiles = 0
-                root.totalFiles = root.plan.copyCount
-                root.doneBytes = 0
-                root.totalBytes = root.plan.copyBytes
-                root.currentFile = ""
-                PresetEquip.copy(root.plan, targetField.text.trim(), root.libraryFolders)
-            }
+            // (asks first, see confirmDialog)
+            onClicked: confirmDialog.open()
         }
 
         Button {
@@ -267,7 +384,9 @@ Dialog {
                     lines.push("Folders that will be created: %1".arg(plan.newFolders.join(", ")))
                 }
                 if (!plan.writable) {
-                    lines.push("The Gallery can't write to this folder (it is read-only for The Gallery), so nothing can be copied here.")
+                    lines.push(plan.readOnlyFolders.length > 0
+                               ? "Read-only: The Gallery can't write into %1, so nothing can be copied here.".arg(plan.readOnlyFolders.join(", "))
+                               : "Read-only: The Gallery can't write to this folder, so nothing can be copied here.")
                 }
                 return lines.join("\n")
             }
@@ -361,10 +480,22 @@ Dialog {
                     return ""
                 }
                 const lines = []
-                lines.push("%1%2 of %3 files copied (%4)%5%6."
-                           .arg(result.cancelled ? "Cancelled: " : "").arg(result.copied).arg(result.total ?? 0).arg(result.bytesText ?? "")
-                           .arg(result.skipped > 0 ? ", %1 skipped".arg(result.skipped) : "")
-                           .arg(result.failed > 0 ? ", %1 failed".arg(result.failed) : ""))
+                if (result.nothing) {
+                    // (read-only, or not enough room: it was not started)
+                    for (const problem of result.problems ?? []) {
+                        lines.push(problem)
+                    }
+                    return lines.join("\n")
+                }
+                // skipped: the ones the list showed as already there, and any that turned up since
+                const skippedNames = root.toSkip.map(item => item.name).concat(result.skippedNames ?? [])
+                lines.push("%1Copied %2 of %3 (%4)  ·  Skipped %5  ·  Failed %6"
+                           .arg(result.cancelled ? "Cancelled.  " : "").arg(result.copied).arg(result.total ?? 0).arg(result.bytesText ?? "")
+                           .arg(skippedNames.length).arg(result.failed ?? 0))
+                if (skippedNames.length > 0) {
+                    lines.push("Skipped, already there: %1%2".arg(skippedNames.slice(0, 6).join(", "))
+                                                             .arg(skippedNames.length > 6 ? " and %1 more".arg(skippedNames.length - 6) : ""))
+                }
                 for (const problem of result.problems ?? []) {
                     lines.push(problem)
                 }
@@ -373,7 +504,7 @@ Dialog {
             }
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: root.outcome && (root.outcome.failed > 0) ? "#e0b65a" : Kirigami.Theme.textColor
+            color: root.outcome && (root.outcome.failed > 0 || root.outcome.nothing) ? "#e0b65a" : Kirigami.Theme.textColor
             Layout.fillWidth: true
         }
     }

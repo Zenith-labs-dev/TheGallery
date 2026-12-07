@@ -16,6 +16,7 @@
 
 #include <QBuffer>
 #include <QCryptographicHash>
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusUnixFileDescriptor>
@@ -158,6 +159,13 @@ QString PresetStore::exportFolder() const
     }
     // ~/Gallery Presets (or the folder of an older name while that one could not be renamed)
     return FolderNames::presetsFolder();
+}
+
+bool PresetStore::systemPickerGivesFiles() const
+{
+    // (the sandbox's own description: "build=true" is only in that of "flatpak build")
+    QFile info(u"/.flatpak-info"_s);
+    return !info.open(QIODevice::ReadOnly) || !info.readAll().contains("\nbuild=true\n");
 }
 
 int PresetStore::revision() const
@@ -1423,4 +1431,245 @@ QVariantMap PresetStore::add(const QString &token)
 void PresetStore::discard(const QString &token)
 {
     m_pending.remove(token);
+}
+
+namespace
+{
+// The file a picked address stands for outside the sandbox. The save window hands a sandboxed
+// app a path of the document portal (/run/user/<id>/doc/<document>/<name>) for a file that is
+// not there yet: the portal is asked where that really is. Empty if it is no such path or
+// the portal doesn't say.
+QString hostPathOf(const QString &path)
+{
+    static const QRegularExpression documentPath(u"^/run/user/\\d+/doc/([0-9a-f]+)/[^/]+$"_s);
+    const auto match = documentPath.match(path);
+    if (!match.hasMatch()) {
+        return {};
+    }
+    const auto id = match.captured(1);
+    auto message = QDBusMessage::createMethodCall(u"org.freedesktop.portal.Documents"_s, u"/org/freedesktop/portal/documents"_s,
+                                                  u"org.freedesktop.portal.Documents"_s, u"GetHostPaths"_s);
+    message << QStringList{id};
+    const auto reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 5000);
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        return {};
+    }
+    const auto argument = reply.arguments().constFirst().value<QDBusArgument>();
+    QString host;
+    argument.beginMap();
+    while (!argument.atEnd()) {
+        QString key;
+        QByteArray value;
+        argument.beginMapEntry();
+        argument >> key >> value;
+        argument.endMapEntry();
+        if (key == id) {
+            // (a byte string, with its closing zero)
+            host = QString::fromLocal8Bit(value.constData());
+        }
+    }
+    argument.endMap();
+    return QFileInfo(host).isAbsolute() ? QDir::cleanPath(host) : QString{};
+}
+}
+
+QString PresetStore::shareName(const QString &packId) const
+{
+    const auto pack = m_packs.value(packId).toObject();
+    auto base = fileSafe(pack.value(u"name"_s).toString().isEmpty() ? pack.value(u"show"_s).toString() : pack.value(u"name"_s).toString());
+    if (base.isEmpty()) {
+        base = u"Icon"_s;
+    }
+    return base + u" preset.zip"_s;
+}
+
+QVariantMap PresetStore::shareTo(const QString &packId, const QUrl &target)
+{
+    const auto fail = [](const QString &error) {
+        return QVariantMap{{u"ok"_s, false}, {u"error"_s, error}};
+    };
+    auto targetPath = target.isLocalFile() ? QDir::cleanPath(target.toLocalFile()) : QString{};
+    if (targetPath.isEmpty() || !QFileInfo(targetPath).isAbsolute()) {
+        return fail(u"Pick a folder on this computer to save the preset to."_s);
+    }
+    if (!targetPath.endsWith(u".zip"_s, Qt::CaseInsensitive)) {
+        targetPath += u".zip"_s;
+    }
+    // its .zip in the presets folder is what is shared
+    const auto zipPath = folderFiles().value(packId);
+    QFile source(zipPath);
+    if (zipPath.isEmpty() || !source.open(QIODevice::ReadOnly)) {
+        return fail(u"This preset's .zip is not in the Presets folder any more, so there is nothing to export."_s);
+    }
+    const auto original = source.readAll();
+    source.close();
+    Pack pack;
+    QString error;
+    if (!readPack(original, pack, error)) {
+        return fail(error);
+    }
+    // Packed anew: the info file and the pictures it names (readPack took only those, and
+    // only pictures), nothing else the file may hold.
+    QByteArray infoData;
+    {
+        QBuffer in;
+        in.setData(original);
+        KZip zip(&in);
+        if (zip.open(QIODevice::ReadOnly)) {
+            const auto *entry = zip.directory()->entry(u"preset.json"_s);
+            if (entry && entry->isFile()) {
+                infoData = static_cast<const KArchiveFile *>(entry)->data();
+            }
+        }
+    }
+    if (infoData.isEmpty()) {
+        return fail(u"The preset's info could not be read."_s);
+    }
+    // (a preset's info holds names and numbers only; one that names a place on this computer is not sent out)
+    const auto infoText = QString::fromUtf8(infoData);
+    const QStringList places{QDir::homePath(), u"/home/"_s, u"/media/"_s, u"/run/media/"_s, u"file://"_s};
+    for (const auto &place : places) {
+        if (!place.isEmpty() && infoText.contains(place)) {
+            return fail(u"This preset's info names a folder on this computer, so it was not exported."_s);
+        }
+    }
+    QBuffer out;
+    {
+        KZip zip(&out);
+        if (!zip.open(QIODevice::WriteOnly)) {
+            return fail(u"The .zip could not be made."_s);
+        }
+        bool written = zip.writeFile(u"preset.json"_s, infoData);
+        auto names = pack.data.keys();
+        std::sort(names.begin(), names.end());
+        for (const auto &name : std::as_const(names)) {
+            written = written && zip.writeFile(name, pack.data.value(name));
+        }
+        if (!zip.close() || !written) {
+            return fail(u"The .zip could not be made."_s);
+        }
+    }
+    // what was made is a preset the app takes
+    Pack check;
+    if (!readPack(out.data(), check, error)) {
+        return fail(u"The .zip could not be made."_s);
+    }
+    // Where it is written: the picked path, or, where the sandbox has no such place (a path of
+    // the document portal that is not shown to the app), the file it stands for. Written
+    // straight to that one name: the portal allows no other file next to it.
+    const auto hostPath = hostPathOf(targetPath);
+    const auto shownPath = hostPath.isEmpty() ? targetPath : hostPath;
+    const auto writePath = !hostPath.isEmpty() && !QFileInfo(targetPath).absoluteDir().exists() ? hostPath : targetPath;
+    QFile file(writePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return fail(u"Could not save to %1: %2"_s.arg(shownPath, file.errorString()));
+    }
+    const bool complete = file.write(out.data()) == out.data().size() && file.flush();
+    const auto problem = file.errorString();
+    file.close();
+    if (!complete) {
+        return fail(u"Could not save to %1: %2"_s.arg(shownPath, problem));
+    }
+    // "Saved to" is only said of a file that is there, whole
+    const QFileInfo saved(writePath);
+    if (!saved.isFile() || saved.size() != out.data().size()) {
+        return fail(u"The preset was not saved: %1 is not there after writing it."_s.arg(shownPath));
+    }
+    return QVariantMap{{u"ok"_s, true}, {u"file"_s, shownPath}, {u"folder"_s, QFileInfo(shownPath).absolutePath()}};
+}
+
+bool PresetStore::openFolderOf(const QString &file) const
+{
+    const QFileInfo info(file);
+    return info.isAbsolute() && info.absoluteDir().exists() && QDesktopServices::openUrl(QUrl::fromLocalFile(info.absolutePath()));
+}
+
+QStringList PresetStore::sameName(const Pack &pack) const
+{
+    const auto wanted = normalized(pack.name.isEmpty() ? pack.show : pack.name);
+    QStringList ids;
+    for (auto it = m_packs.begin(); it != m_packs.end(); ++it) {
+        const auto other = it.value().toObject();
+        const auto name = other.value(u"name"_s).toString().isEmpty() ? other.value(u"show"_s).toString() : other.value(u"name"_s).toString();
+        if (it.key() != pack.id && normalized(name) == wanted) {
+            ids.append(it.key());
+        }
+    }
+    return ids;
+}
+
+QVariantMap PresetStore::importCheck(const QUrl &fileUrl)
+{
+    const auto fail = [](const QString &error) {
+        return QVariantMap{{u"ok"_s, false}, {u"error"_s, error}};
+    };
+    reloadIfChanged();
+    auto path = fileUrl.isLocalFile() ? QDir::cleanPath(fileUrl.toLocalFile()) : fileUrl.toString();
+    // (a path of the document portal the sandbox doesn't show: the file it stands for)
+    if (!QFileInfo::exists(path)) {
+        const auto hostPath = hostPathOf(path);
+        if (!hostPath.isEmpty()) {
+            path = hostPath;
+        }
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return fail(u"%1 could not be opened: %2"_s.arg(path, file.errorString()));
+    }
+    if (file.size() > MAX_ZIP_SIZE) {
+        return fail(u"This file is too large to be an icon preset."_s);
+    }
+    Pack pack;
+    QString error;
+    if (!readPack(file.readAll(), pack, error)) {
+        return fail(error);
+    }
+    QVariantList same;
+    const auto ids = sameName(pack);
+    for (const auto &id : ids) {
+        const auto other = m_packs.value(id).toObject();
+        same.append(QVariantMap{{u"id"_s, id},
+                                {u"title"_s, u"%1 · v%2"_s.arg(credit(other.value(u"name"_s).toString(), other.value(u"show"_s).toString(),
+                                                                       other.value(u"creator"_s).toString()))
+                                                 .arg(other.value(u"version"_s).toInt(1))}});
+    }
+    const auto token = QString::number(++m_tokens);
+    m_pending.clear(); // one at a time
+    m_pending.insert(token, pack);
+    return QVariantMap{{u"ok"_s, true},
+                       {u"token"_s, token},
+                       {u"name"_s, pack.name.isEmpty() ? pack.show : pack.name},
+                       {u"title"_s, u"%1 · v%2"_s.arg(credit(pack.name, pack.show, pack.creator)).arg(pack.version)},
+                       {u"known"_s, m_packs.contains(pack.id)},
+                       {u"same"_s, same}};
+}
+
+QVariantMap PresetStore::importAdd(const QString &token, bool replace)
+{
+    const auto fail = [](const QString &error) {
+        return QVariantMap{{u"ok"_s, false}, {u"error"_s, error}};
+    };
+    if (!m_pending.contains(token)) {
+        return fail(u"Pick the preset's .zip again."_s);
+    }
+    const auto pack = m_pending.take(token);
+    reloadIfChanged();
+    if (replace) {
+        const auto ids = sameName(pack);
+        for (const auto &id : ids) {
+            const auto removed = remove(id);
+            if (!removed.value(u"ok"_s).toBool()) {
+                return fail(u"The preset that is there could not be replaced, so nothing was added. %1"_s.arg(removed.value(u"error"_s).toString()));
+            }
+        }
+    }
+    QString error;
+    if (!install(pack, error)) {
+        return fail(error);
+    }
+    // (its .zip is in the presets folder now: put there by install, under a name that was free)
+    if (!folderFiles().contains(pack.id)) {
+        return fail(u"The preset was added, but its .zip could not be put into %1."_s.arg(exportFolder()));
+    }
+    return QVariantMap{{u"ok"_s, true}};
 }

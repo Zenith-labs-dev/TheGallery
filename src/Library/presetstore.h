@@ -63,6 +63,9 @@ class PresetStore : public QObject
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     // the folder packs are saved to
     Q_PROPERTY(QString exportFolder READ exportFolder CONSTANT)
+    // false in a dev build ("flatpak build"): the app is not installed, and the system's file
+    // window hands a file that exists only to an installed app
+    Q_PROPERTY(bool systemPickerGivesFiles READ systemPickerGivesFiles CONSTANT)
 
 public:
     static PresetStore *instance();
@@ -70,6 +73,7 @@ public:
 
     int revision() const;
     QString exportFolder() const;
+    bool systemPickerGivesFiles() const;
 
     // { packs: [ { id, label, title ("Name — by Creator"), name, creator, date, version } ],
     //   pack: id of the one picked, on }
@@ -136,6 +140,26 @@ public:
     // in the folder is moved to the Trash (never deleted for good) and the app's copy of it is
     // removed. Nothing is removed if the .zip can't be moved to the Trash. Returns { ok, error }.
     Q_INVOKABLE QVariantMap remove(const QString &packId);
+
+    // ---- sharing: a preset as one .zip to send to someone, and adding one that was sent ----
+
+    // "Bleach preset.zip": the name a pack is exported under
+    Q_INVOKABLE QString shareName(const QString &packId) const;
+    // Writes an added pack to the file target as a .zip to share: its info and its pictures,
+    // read from its .zip in the presets folder and packed anew, so that nothing else that
+    // file may hold comes along. The same kind of .zip the presets folder takes.
+    // Returns { ok, error, file, folder }.
+    Q_INVOKABLE QVariantMap shareTo(const QString &packId, const QUrl &target);
+    // opens the folder a file is in, in the file manager
+    Q_INVOKABLE bool openFolderOf(const QString &file) const;
+    // Reads and checks a .zip that was picked to be added. Returns { ok, error, token, title,
+    // known (this very preset is added already), same: [ { id, title } ] (added presets of
+    // the same name) }. Only reads.
+    Q_INVOKABLE QVariantMap importCheck(const QUrl &file);
+    // Adds the preset that was checked: its .zip is put into the presets folder (under a name
+    // that is free), nowhere else. replace: the added presets of the same name go first (as
+    // "Delete preset" does it: their .zip to the Trash). Returns { ok, error }.
+    Q_INVOKABLE QVariantMap importAdd(const QString &token, bool replace);
 
 Q_SIGNALS:
     void changed();
@@ -216,6 +240,8 @@ private:
     // a pack that came from elsewhere (a file dropped on the window) gets its .zip into the folder
     void keepInFolder(const Pack &pack);
     QUrl fileUrl(const QString &packId, const QString &file) const;
+    // ids of the added packs called like pack (its name, or its show's), other than itself
+    QStringList sameName(const Pack &pack) const;
 
     // id -> { show, aliases, creator, date, version, showIcon, seasons: [ { number, file, tab } ], others: [ { name, file, tab } ] }
     QJsonObject m_packs;

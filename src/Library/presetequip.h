@@ -55,7 +55,8 @@ public:
     // seasons: the preset's [ { number, folder, first, last } ]; onlySeason: -1 for the whole show.
     // Returns { ok, error, items: [ { name, source, size, season, folder, target, status, note } ],
     //   copyCount, copyBytes, presentCount, unplacedCount, otherSeasonCount, newFolders: [],
-    //   freeBytes, enoughSpace, writable }. status: "copy", "present", "conflict", "unplaced".
+    //   freeBytes, enoughSpace, writable, readOnlyFolders: [] }. status: "copy", "present",
+    //   "conflict", "unplaced".
     // Only reads: nothing is created or changed.
     Q_INVOKABLE QVariantMap plan(const QString &sourceDir, const QString &targetDir, const QVariantList &seasons, int onlySeason,
                                  const QStringList &libraryFolders) const;
@@ -68,7 +69,8 @@ public:
 Q_SIGNALS:
     void copyingChanged();
     void progress(int doneFiles, int totalFiles, double doneBytes, double totalBytes, const QString &currentFile);
-    // { copied, skipped, failed, cancelled, bytes, log, problems: [ text ] }
+    // { copied, skipped, failed, cancelled, total, bytesText, log, problems: [ text ],
+    //   skippedNames: [ file ], nothing: true when it was not started (read-only, no room) }
     void finished(const QVariantMap &result);
 
 private:

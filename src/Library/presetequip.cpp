@@ -126,6 +126,8 @@ bool isInside(const QString &path, const QString &folder)
 
 // The show folder that may be written to: an existing folder inside one of the library
 // folders (not a library folder itself). Returns why not, empty if it is fine.
+QString sizeText(double bytes);
+
 QString targetProblem(const QString &targetDir, const QStringList &libraryFolders)
 {
     const QFileInfo target(targetDir);
@@ -140,6 +142,28 @@ QString targetProblem(const QString &targetDir, const QStringList &libraryFolder
         }
     }
     return u"The target has to be a show folder inside one of your library folders."_s;
+}
+
+// Why nothing can be copied into the show folder at targetPath (into its season folders
+// named in folders, where they exist), or empty. Asked before anything is written, so that a
+// folder that is read-only or too full is found out at once and not halfway.
+QString writeProblem(const QString &targetPath, const QStringList &folders, double bytes)
+{
+    const QStorageInfo storage(targetPath);
+    if (!QFileInfo(targetPath).isWritable() || (storage.isValid() && storage.isReadOnly())) {
+        return u"This folder is read-only for The Gallery, so nothing was copied."_s;
+    }
+    for (const auto &folder : folders) {
+        const QFileInfo info(u"%1/%2"_s.arg(targetPath, folder));
+        if (info.exists() && !info.isWritable()) {
+            return u"The folder \"%1\" is read-only for The Gallery, so nothing was copied."_s.arg(folder);
+        }
+    }
+    // (a little room is kept free)
+    if (storage.isValid() && bytes + 64.0 * 1024 * 1024 > double(storage.bytesAvailable())) {
+        return u"There is not enough free space (%1 needed, %2 free), so nothing was copied."_s.arg(sizeText(bytes), sizeText(double(storage.bytesAvailable())));
+    }
+    return {};
 }
 
 QString sizeText(double bytes)
@@ -328,6 +352,9 @@ QVariantMap PresetEquip::plan(const QString &sourceDir, const QString &targetDir
         }
     }
 
+    // the ones of them that files would be copied into
+    QStringList usedFolders;
+
     QFileInfoList videos;
     int otherFiles = 0;
     QDirIterator it(sourcePath, QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
@@ -450,8 +477,18 @@ QVariantMap PresetEquip::plan(const QString &sourceDir, const QString &targetDir
             if (!folderExists && !newFolders.contains(folder)) {
                 newFolders.append(folder);
             }
+            if (folderExists && !usedFolders.contains(folder)) {
+                usedFolders.append(folder);
+            }
         }
         items.append(item);
+    }
+
+    QStringList readOnlyFolders;
+    for (const auto &folder : std::as_const(usedFolders)) {
+        if (!QFileInfo(u"%1/%2"_s.arg(targetPath, folder)).isWritable()) {
+            readOnlyFolders.append(folder);
+        }
     }
 
     const QStorageInfo storage(targetPath);
@@ -472,7 +509,8 @@ QVariantMap PresetEquip::plan(const QString &sourceDir, const QString &targetDir
         {u"freeBytes"_s, freeBytes},
         {u"freeText"_s, freeBytes < 0 ? u"unknown"_s : sizeText(freeBytes)},
         {u"enoughSpace"_s, enoughSpace},
-        {u"writable"_s, QFileInfo(targetPath).isWritable() && !(storage.isValid() && storage.isReadOnly())},
+        {u"writable"_s, QFileInfo(targetPath).isWritable() && !(storage.isValid() && storage.isReadOnly()) && readOnlyFolders.isEmpty()},
+        {u"readOnlyFolders"_s, readOnlyFolders},
     };
 }
 
@@ -520,6 +558,20 @@ void PresetEquip::copy(const QVariantMap &plan, const QString &targetDir, const 
         jobs.append(job);
     }
 
+    // read-only, or not enough room for all of it: nothing is copied at all
+    QStringList folders;
+    for (const auto &job : std::as_const(jobs)) {
+        if (!folders.contains(job.folder)) {
+            folders.append(job.folder);
+        }
+    }
+    const auto blocked = writeProblem(targetPath, folders, totalBytes);
+    if (!blocked.isEmpty()) {
+        Q_EMIT finished(QVariantMap{{u"copied"_s, 0}, {u"skipped"_s, 0}, {u"failed"_s, 0}, {u"total"_s, int(jobs.size())},
+                                    {u"nothing"_s, true}, {u"problems"_s, QStringList{blocked}}});
+        return;
+    }
+
     const auto logDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/presets/equip-logs"_s;
     QDir().mkpath(logDir);
     const auto logPath = u"%1/equip-%2.log"_s.arg(logDir, QDateTime::currentDateTime().toString(u"yyyy-MM-dd_HH-mm-ss"_s));
@@ -545,6 +597,7 @@ void PresetEquip::copy(const QVariantMap &plan, const QString &targetDir, const 
         double doneBytes = 0;
         double copiedBytes = 0;
         QStringList problems;
+        QStringList skippedNames;
         const auto report = [&](int index, const QString &current) {
             if (self) {
                 QMetaObject::invokeMethod(self, [self, index, total = int(jobs.size()), doneBytes, totalBytes, current]() {
@@ -578,6 +631,7 @@ void PresetEquip::copy(const QVariantMap &plan, const QString &targetDir, const 
             // never over a file that is there
             if (QFileInfo::exists(target)) {
                 ++skipped;
+                skippedNames.append(job.fileName);
                 log << stamp() << "  SKIPPED  already there: " << target << "\n";
                 doneBytes += job.size;
                 continue;
@@ -656,6 +710,7 @@ void PresetEquip::copy(const QVariantMap &plan, const QString &targetDir, const 
                     {u"bytesText"_s, sizeText(copiedBytes)},
                     {u"log"_s, logPath},
                     {u"problems"_s, problems},
+                    {u"skippedNames"_s, skippedNames},
                 });
             }, Qt::QueuedConnection);
         }

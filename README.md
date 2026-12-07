@@ -5,77 +5,89 @@ SPDX-FileCopyrightText: 2026 Zenith Labs
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# The Gallery
+<p align="center">
+  <img src="./data/icons/128-apps-io.github.zenith_labs_dev.TheGallery.png" width="128" alt="The Gallery icon">
+</p>
 
-A TV-show and movie library player by Zenith Labs.
+<h1 align="center">The Gallery</h1>
 
-Copyright (C) 2026 Zenith Labs. Licensed under the GNU General Public License, version 3 or
-later (see [LICENSES/GPL-3.0-or-later.txt](./LICENSES/GPL-3.0-or-later.txt)).
+<p align="center">
+  Your TV shows and movies as a beautiful library, with a player built in.<br>
+  Free and open source, by Zenith Labs.
+</p>
 
-The Gallery is a fork of [Haruna](https://haruna.kde.org), the media player by George Florea
-Bănuș and the Haruna contributors, which is licensed under GPL-3.0-or-later. Haruna's copyright
-notices are kept in every file, and its own README follows below unchanged. Bugs in The Gallery
-are not Haruna's: please do not report them to KDE.
+<!--
+  SCREENSHOT TO ADD: save the main screenshot as docs/screenshots/home.png,
+  then move the line below out of this comment.
 
-It plays video with [mpv](https://mpv.io) and is built with Qt and KDE Frameworks. Movie details
-come from TMDB, Wikipedia and Wikidata: this product uses the TMDB API but is not endorsed or
-certified by TMDB.
+  ![The Gallery's home screen](./docs/screenshots/home.png)
+-->
 
-----
+## Features
 
-# Haruna's README
+- **A library, not a file list.** Point it at your folders and browse your shows and movies by poster.
+- **Posters found for you.** Missing posters are looked up online, and you can pick a different one any time.
+- **Seasons as folders.** Each show opens to its season folders and episode thumbnails, and remembers where you stopped.
+- **Movie pages.** Description, year, runtime and cast, with a Play button that resumes where you left off.
+- **Icon presets.** Dress up a show's season folders with a preset pack, or save your own to share.
+- **A real player built in.** Plays with mpv, can skip intros and credits, and can send the video to a second screen such as a TV.
+- **Find more to watch.** Links to look up a show or movie on Blu-ray.
 
-### [Read before reporting a bug or requesting a feature](./bugs_and_feature_requests.md)
+The Gallery never renames, moves or deletes the files in your library.
 
-----
+## Getting started
 
-#### Donate: [GitHub Sponsors](https://github.com/sponsors/g-fb) | [Liberapay](https://liberapay.com/gfb/) | [PayPal](https://paypal.me/georgefloreabanus)
+### Install
 
-# Haruna
+A Flatpak is coming soon.
 
-Haruna is an open source media player built with Qt/QML and libmpv.
+### Build from source
 
-![Haruna main window](./data/screenshots/haruna-dark.png)
-For more screnshots go to [Haruna's website](https://haruna.kde.org)
-
-# Install
-
-<a href='https://flathub.org/en/apps/org.kde.haruna'><img width='190px' alt='Download on Flathub' src='https://flathub.org/assets/badges/flathub-badge-en.png'/></a>
-
-```
-flatpak install flathub org.kde.haruna
-flatpak run org.kde.haruna
-```
-
-[Flatpak setup guide](https://flatpak.org/setup/)
-
-# Features
-
-these are just some features that set Haruna apart from others players
-
-- video preview on seek/progress bar
-
-- play online videos, through youtube-dl
-
-- toggle playlist with mouse-over, playlist overlays the video
-
-- auto skip chapter containing certain words
-
-- configurable shortcuts and mouse buttons
-
-- quick jump to next chapter by middle click on progress bar
-
-- custom mpv commands, can be run at start up or on keyboard shortcut
-
-# Dependencies
-Dependencies will be printed by `cmake` when building.
-
-# Build
+You need [Flatpak](https://flatpak.org/setup/) with the Flathub remote set up. Then:
 
 ```bash
-git clone https://invent.kde.org/multimedia/haruna.git
-cd haruna
-cmake -B build -G Ninja
-cmake --build build
-cmake --install build
+# in the folder you cloned this repository into
+flatpak install flathub org.flatpak.Builder
+flatpak run org.flatpak.Builder --user --install --force-clean \
+    --install-deps-from=flathub --state-dir=../gallery-build/state \
+    ../gallery-build/app .flatpak-manifest.yml
+flatpak run io.github.zenith_labs_dev.TheGallery
 ```
+
+The first build takes a while, because it also builds mpv.
+
+### Lay out your folders
+
+Give each show its own folder, with a folder per season inside it:
+
+```
+TV Shows/
+  Some Show/
+    Season 1/
+      Some Show S01E01.mkv
+      Some Show S01E02.mkv
+    Season 2/
+      ...
+Movies/
+  Some Movie (1999).mkv
+```
+
+On first start, choose the drive or folder that holds these, and say which folders are shows and which are movies.
+
+## Support
+
+The Gallery is free. If you enjoy it, you can support its development:
+
+- [Ko-fi](https://ko-fi.com/zenithlabsdev)
+- [Patreon](https://patreon.com/zenithlabs)
+- Website: [zenith-labs-dev.github.io](https://zenith-labs-dev.github.io)
+
+## Credits and licence
+
+The Gallery is based on [Haruna](https://haruna.kde.org), the media player by George Florea Bănuș and the Haruna contributors. Please don't report bugs in The Gallery to Haruna or KDE.
+
+Copyright (C) 2026 Zenith Labs. Licensed under the [GNU General Public License, version 3 or later](./LICENSES/GPL-3.0-or-later.txt).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Movie descriptions come from [Wikipedia](https://www.wikipedia.org) and are available under the [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) licence.
