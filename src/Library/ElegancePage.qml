@@ -225,7 +225,7 @@ ScrollView {
 
                             required property var modelData
 
-                            width: Math.min(Kirigami.Units.gridUnit * 19, group.width)
+                            width: Math.min(Kirigami.Units.gridUnit * 20, group.width)
                             height: tileColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
                             radius: Kirigami.Units.cornerRadius
                             color: Qt.rgba(0, 0, 0, 0.55)
@@ -324,6 +324,16 @@ ScrollView {
                                         Layout.fillWidth: true
                                     }
 
+                                    // every picture of it, large; changes nothing
+                                    Button {
+                                        text: "Preview"
+                                        onClicked: previewDialog.openFor(tile.modelData)
+
+                                        ToolTip.text: "Look at all the pictures of this preset"
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 500
+                                    }
+
                                     // to the show's page; greyed out when the show is not in the library
                                     Button {
                                         text: "Open show"
@@ -340,12 +350,12 @@ ScrollView {
                                         ToolTip.delay: 500
                                     }
 
-                                    // every picture of it, large; changes nothing
+                                    // as "Export preset" of the right-click menu
                                     Button {
-                                        text: "Preview"
-                                        onClicked: previewDialog.openFor(tile.modelData)
+                                        text: "Export"
+                                        onClicked: root.exportPack(tile.modelData.id)
 
-                                        ToolTip.text: "Look at all the pictures of this preset"
+                                        ToolTip.text: "Save this preset to Documents/Preset Exports"
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 500
                                     }
@@ -397,17 +407,7 @@ ScrollView {
 
         MenuItem {
             text: "Export preset"
-            onTriggered: {
-                const result = PresetStore.shareTo(tileMenu.pack.id)
-                if (result.ok) {
-                    savedDialog.file = result.file
-                    savedDialog.open()
-                } else {
-                    errorDialog.title = "The preset was not exported"
-                    errorDialog.text = result.error
-                    errorDialog.open()
-                }
-            }
+            onTriggered: root.exportPack(tileMenu.pack.id)
         }
 
         MenuSeparator {}
@@ -498,6 +498,18 @@ ScrollView {
     }
 
     // ---- "Export preset": a .zip to send to someone, saved to Documents/Preset Exports ----
+    function exportPack(packId: string) : void {
+        const result = PresetStore.shareTo(packId)
+        if (result.ok) {
+            savedDialog.file = result.file
+            savedDialog.open()
+        } else {
+            errorDialog.title = "The preset was not exported"
+            errorDialog.text = result.error
+            errorDialog.open()
+        }
+    }
+
     Dialog {
         id: savedDialog
 
