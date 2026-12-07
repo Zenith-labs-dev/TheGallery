@@ -145,11 +145,14 @@ public:
 
     // "Bleach preset.zip": the name a pack is exported under
     Q_INVOKABLE QString shareName(const QString &packId) const;
-    // Writes an added pack to the file target as a .zip to share: its info and its pictures,
-    // read from its .zip in the presets folder and packed anew, so that nothing else that
-    // file may hold comes along. The same kind of .zip the presets folder takes.
-    // Returns { ok, error, file, folder }.
-    Q_INVOKABLE QVariantMap shareTo(const QString &packId, const QUrl &target);
+    // Writes an added pack as a .zip to share into "Preset Exports" in the system's Documents
+    // folder (made if it is not there), under shareName or, if that is taken, "… (2)", "… (3)":
+    // never over a file, never into the library or onto its drive. In it: its info and its
+    // pictures, read from its .zip in the presets folder and packed anew, so that nothing else
+    // that file may hold comes along. The same kind of .zip the presets folder takes.
+    // The same files are also put, unpacked, into a new folder of the same name next to it.
+    // Returns { ok, error, file, folder }; ok only when the file is there, whole.
+    Q_INVOKABLE QVariantMap shareTo(const QString &packId);
     // opens the folder a file is in, in the file manager
     Q_INVOKABLE bool openFolderOf(const QString &file) const;
     // Reads and checks a .zip that was picked to be added. Returns { ok, error, token, title,

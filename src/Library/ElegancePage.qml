@@ -396,11 +396,17 @@ ScrollView {
         }
 
         MenuItem {
-            text: "Export preset…"
+            text: "Export preset"
             onTriggered: {
-                exportDialog.packId = tileMenu.pack.id
-                exportDialog.selectedFile = "%1/%2".arg(exportDialog.currentFolder).arg(PresetStore.shareName(tileMenu.pack.id))
-                exportDialog.open()
+                const result = PresetStore.shareTo(tileMenu.pack.id)
+                if (result.ok) {
+                    savedDialog.file = result.file
+                    savedDialog.open()
+                } else {
+                    errorDialog.title = "The preset was not exported"
+                    errorDialog.text = result.error
+                    errorDialog.open()
+                }
             }
         }
 
@@ -491,30 +497,7 @@ ScrollView {
         }
     }
 
-    // ---- "Export preset…": a .zip to send to someone, saved where the user says ----
-    FileDialog {
-        id: exportDialog
-
-        property string packId: ""
-
-        title: "Export Preset"
-        fileMode: FileDialog.SaveFile
-        nameFilters: ["Preset (*.zip)"]
-        defaultSuffix: "zip"
-        currentFolder: StandardPaths.writableLocation(StandardPaths.DesktopLocation)
-        onAccepted: {
-            const result = PresetStore.shareTo(exportDialog.packId, exportDialog.selectedFile)
-            if (result.ok) {
-                savedDialog.file = result.file
-                savedDialog.open()
-            } else {
-                errorDialog.title = "The preset was not exported"
-                errorDialog.text = result.error
-                errorDialog.open()
-            }
-        }
-    }
-
+    // ---- "Export preset": a .zip to send to someone, saved to Documents/Preset Exports ----
     Dialog {
         id: savedDialog
 
