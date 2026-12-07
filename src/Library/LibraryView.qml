@@ -39,6 +39,23 @@ Item {
     readonly property int arrowIndex: currentTitle !== null ? arrowShows.findIndex(title => title.path === currentTitle.path) : -1
     readonly property var previousShow: arrowIndex > 0 ? arrowShows[arrowIndex - 1] : null
     readonly property var nextShow: arrowIndex >= 0 && arrowIndex < arrowShows.length - 1 ? arrowShows[arrowIndex + 1] : null
+    // On the episodes of a season of a show with season folders the arrows go to the season
+    // before and after it instead, in the order of the folders on the show's page (their
+    // spots), and never to another show: { name, seasonIndex }, null at the first / last one.
+    readonly property bool seasonArrows: multiSeason && currentSeasonIndex >= 0
+    readonly property var arrowSeasons: {
+        if (!seasonArrows) {
+            return []
+        }
+        const spots = tileSpots.spotsFor(currentTitle)
+        return currentTitle.seasons
+            .map((season, index) => ({name: season.name, seasonIndex: index, spot: spots[index] ?? index}))
+            .sort((a, b) => a.spot - b.spot || a.seasonIndex - b.seasonIndex)
+    }
+    readonly property int arrowSeasonIndex: arrowSeasons.findIndex(entry => entry.seasonIndex === currentSeasonIndex)
+    readonly property var previousSeason: arrowSeasonIndex > 0 ? arrowSeasons[arrowSeasonIndex - 1] : null
+    readonly property var nextSeason: arrowSeasonIndex >= 0 && arrowSeasonIndex < arrowSeasons.length - 1
+                                      ? arrowSeasons[arrowSeasonIndex + 1] : null
 
     // Where the user dragged the arrows: { left: { x, y }, right: { x, y } }, null where they
     // are by themselves (the top outer corners of the curtains). x: how far the arrow's middle
@@ -85,6 +102,12 @@ Item {
         }
         root.currentTitle = title
         root.currentSeasonIndex = -1
+    }
+    function arrowToSeason(season: var) : void {
+        if (!season || !root.seasonArrows || !root.navigationAllowed()) {
+            return
+        }
+        root.currentSeasonIndex = season.seasonIndex
     }
     // ... and whether that was the player
     property bool eleganceFromPlayer: false
@@ -2727,16 +2750,19 @@ Item {
             visible: root.showPageShown && !root.eleganceOpen && root.arrowIndex >= 0
             pointsLeft: index === 0
             moving: root.arrowsMoving
-            target: pointsLeft ? root.previousShow : root.nextShow
-            endText: root.currentCategory
-                     ? (pointsLeft ? "First show in %1" : "Last show in %1").arg(root.currentCategory.name)
-                     : ""
+            target: root.seasonArrows ? (pointsLeft ? root.previousSeason : root.nextSeason)
+                                      : (pointsLeft ? root.previousShow : root.nextShow)
+            endText: root.seasonArrows
+                     ? (pointsLeft ? "First season" : "Last season")
+                     : root.currentCategory
+                       ? (pointsLeft ? "First show in %1" : "Last show in %1").arg(root.currentCategory.name)
+                       : ""
             width: root.showArrowSize
             height: width
             x: Math.round((pointsLeft ? fromEdge : root.width - fromEdge) - width / 2)
             y: Math.round(root.topHeight + fromBar - height / 2)
             z: 5
-            onClicked: root.arrowTo(target)
+            onClicked: root.seasonArrows ? root.arrowToSeason(target) : root.arrowTo(target)
             onMenuRequested: arrowMenu.popup()
             onDragged: (middleX, middleY, alone) => {
                 // (beside episodes it only moves up and down: how far from the edge it was put stays)

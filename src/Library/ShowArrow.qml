@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls
 
 // An arrow on a curtain of a show's page: to the show before or after it in its category.
+// (On the episodes of a season: to the season before or after it; target is then a season.)
 // A gold chevron on a near-black disc, slightly see-through until the pointer is over it;
 // greyed where there is no show to go to.
 Item {
