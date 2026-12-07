@@ -387,7 +387,13 @@ Item {
     // The episode thumbnails. Until "Episodes per row" is picked they have the size set in the
     // code and as many as fit go in a row; with a number they scale to fill the width,
     // and the gap between them scales along.
-    readonly property real episodesWidth: seasonsView.width - seasonsView.leftMargin - seasonsView.rightMargin
+    // The width the episodes are laid out in: that of the page with the room of its scrollbar
+    // always taken off, whether the scrollbar is there or not. (Laid out in the width that is
+    // left next to the scrollbar, a page that just fits never settles: with the scrollbar the
+    // thumbnails get smaller and the page shorter, so the scrollbar goes, so they get larger
+    // and the page longer, so it comes back, without end.)
+    readonly property real episodesWidth: showView.width - showView.ScrollBar.vertical.width
+                                          - seasonsView.leftMargin - seasonsView.rightMargin
     readonly property int episodesFitting: Math.max(1, Math.floor((episodesWidth + Tuning.values.episodeGap)
                                                                   / (Tuning.values.episodeThumbSize + Tuning.values.episodeGap)))
     readonly property real episodeGapShare: Tuning.values.episodeGap / Tuning.values.episodeThumbSize
@@ -1664,6 +1670,19 @@ Item {
                 width: homeView.availableWidth
                 height: Math.max(categoriesFlow.height + categoriesFlow.keptAbove * 2 + Kirigami.Units.gridUnit * 2, homeView.availableHeight)
 
+                // right-click on the empty page: the cards hidden from it, to bring them back
+                // (no menu when none is hidden)
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton
+                    onClicked: {
+                        if (homeCardMenu.hiddenFolders.length > 0) {
+                            homeCardMenu.path = ""
+                            homeCardMenu.popup()
+                        }
+                    }
+                }
+
                 // The categories (the folders in use) as a grid of big cards between the curtains,
                 // all the same size.
                 Column {
@@ -2272,6 +2291,10 @@ Item {
             id: showView
 
             visible: root.currentTitle !== null && !root.seasonFoldersShown && !root.collectionShown
+            // The page only scrolls up and down. (Left to itself a bar to scroll sideways came
+            // along with the other one, took a strip off the page's height and so kept that
+            // one there on a page that would fit without the two.)
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -2300,7 +2323,7 @@ Item {
                         return tile ? episodesFlow.y + tile.y : 0
                     }
 
-                    width: seasonsView.width - seasonsView.leftMargin - seasonsView.rightMargin
+                    width: root.episodesWidth
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading {
@@ -2953,11 +2976,16 @@ Item {
     Menu {
         id: homeCardMenu
 
+        // the card that was right-clicked; empty: the page itself
         property string path: ""
+        // the categories whose card is hidden from the home page: [ { path, name, … } ]
+        readonly property var hiddenFolders: Libraries.folders.filter(folder => folder.hidden === true)
 
         MenuItem {
             text: "Hide from home"
             icon.name: "view-hidden"
+            visible: homeCardMenu.path !== ""
+            height: visible ? implicitHeight : 0
             // (one card always stays)
             enabled: Libraries.folders.filter(folder => !folder.hidden).length > 1
             onTriggered: {
@@ -2969,9 +2997,32 @@ Item {
             }
         }
 
-        MenuItem {
-            text: "Show it again in Settings"
-            enabled: false
+        MenuSeparator {
+            visible: homeCardMenu.path !== "" && homeCardMenu.hiddenFolders.length > 0
+            height: visible ? implicitHeight : 0
+        }
+
+        // The cards hidden from the home page, each with an empty box: ticking it brings the
+        // card back, where it was. Only the card: the folder itself is not touched or scanned.
+        Instantiator {
+            model: homeCardMenu.hiddenFolders
+
+            delegate: MenuItem {
+                required property var modelData
+
+                text: modelData.name
+                checkable: true
+                checked: false
+                onTriggered: {
+                    // (closed first: the item goes from the menu as the card comes back)
+                    const path = modelData.path
+                    homeCardMenu.close()
+                    Libraries.setFolderHidden(path, false)
+                }
+            }
+
+            onObjectAdded: (index, object) => homeCardMenu.addItem(object)
+            onObjectRemoved: (index, object) => homeCardMenu.removeItem(object)
         }
     }
 
