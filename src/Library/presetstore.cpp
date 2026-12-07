@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1472,6 +1473,47 @@ QString hostPathOf(const QString &path)
     argument.endMap();
     return QFileInfo(host).isAbsolute() ? QDir::cleanPath(host) : QString{};
 }
+}
+
+qreal PresetStore::clearTopOf(const QString &picture) const
+{
+    const auto path = picture.startsWith(u"file:"_s) ? QUrl(picture).toLocalFile() : picture;
+    const QFileInfo info(path);
+    if (!info.isAbsolute() || !info.isFile()) {
+        return 0;
+    }
+    // (asked again for every layout of the page: read once per file as it is now)
+    static QHash<QString, qreal> known;
+    const QString key = u"%1|%2|%3"_s.arg(path).arg(info.lastModified().toMSecsSinceEpoch()).arg(info.size());
+    const auto found = known.constFind(key);
+    if (found != known.constEnd()) {
+        return found.value();
+    }
+    qreal share = 0;
+    QImageReader reader(path);
+    const auto size = reader.size();
+    if (size.isValid() && size.width() > 0 && size.height() > 0) {
+        // (small is enough, and rounds what is clear down: a row counts only if all of it is)
+        reader.setScaledSize(size.scaled(200, 200, Qt::KeepAspectRatio));
+        const auto image = reader.read().convertToFormat(QImage::Format_ARGB32);
+        if (!image.isNull() && image.hasAlphaChannel()) {
+            int rows = 0;
+            for (; rows < image.height(); ++rows) {
+                const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(rows));
+                bool clear = true;
+                for (int x = 0; x < image.width() && clear; ++x) {
+                    clear = qAlpha(line[x]) <= 8;
+                }
+                if (!clear) {
+                    break;
+                }
+            }
+            // (one row less: the row that scaling blended with the first drawn one)
+            share = qreal(qMax(0, rows - 1)) / qMax(image.width(), image.height());
+        }
+    }
+    known.insert(key, share);
+    return share;
 }
 
 QString PresetStore::shareName(const QString &packId) const

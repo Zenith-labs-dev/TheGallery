@@ -28,7 +28,11 @@ QtObject {
         gridGapX: Kirigami.Units.largeSpacing,
         gridGapY: Kirigami.Units.largeSpacing,
         gridTitleSize: Kirigami.Theme.defaultFont.pointSize,
-        gridTitleGap: Kirigami.Units.smallSpacing,
+        // (from a picture to the text under it: tucked close under it, never touching)
+        gridTitleGap: Math.max(1, Kirigami.Units.smallSpacing - 3),
+        // (under a season folder the text starts a little inside the room its picture keeps
+        // clear all around, largeSpacing: still that much less this under what is drawn)
+        seasonTitleGap: Math.max(1, Kirigami.Units.smallSpacing - 3) - 4,
         gridSideMargin: Kirigami.Units.largeSpacing,
         // episode page
         episodeThumbSize: 256,
@@ -94,6 +98,48 @@ QtObject {
     // curtains pulled all the way back): three steps smaller than the default, eight bigger.
     function seasonFolderShare(step: int) : real {
         return step <= 4 ? 0.74 - (4 - step) * 0.10 : 0.74 + (step - 4) * 0.0325
+    }
+
+    // "Row spacing": how far the rows of a grid are from each other, 12 notches from rows
+    // touching to roomy. The 8th is the spacing a grid has by itself, and what every
+    // grid has until another is picked. Kept as the size next to it is: per category for the
+    // posters ("rowSpacing.<category>"), one for all pages of episodes ("episodesRowSpacing"),
+    // per show for its season folders (in its seasonLayout record, as rows4 / rows5).
+    // What is saved is a step from -2 to 9 with 5 for the usual spacing: the slider had 9
+    // notches at first (1 to 9), the tighter ones came later as 0, -1 and -2, so what was
+    // saved before still means the same. The slider shows the step + rowSpacingShift.
+    readonly property int rowSpacingTightest: -2
+    readonly property int rowSpacingRoomiest: 9
+    readonly property int rowSpacingDefault: 5
+    readonly property int rowSpacingShift: 1 - rowSpacingTightest
+    function rowSpacingStep(saved: var) : int {
+        return saved >= root.rowSpacingTightest && saved <= root.rowSpacingRoomiest ? saved : root.rowSpacingDefault
+    }
+    readonly property int showsRowSpacing: root.category === "" ? root.rowSpacingDefault
+                                                               : root.rowSpacingStep(root.overrides["rowSpacing." + root.category])
+    readonly property int episodesRowSpacing: root.rowSpacingStep(root.overrides.episodesRowSpacing)
+    // The gap between rows at a step, from the gap the grid has by itself. slack: how much
+    // of a tile's top is empty for sure, so that the tightest step can put the next row that
+    // much into it: right under the text of the row above, and never over it. more: how
+    // much below that is empty too in the pictures that are shown now (only the tightest
+    // step uses it: there what is drawn of a tile starts where the text above ends).
+    function rowGap(step: int, usual: real, slack = 0, more = 0) : real {
+        const tight = Math.min(usual, 2)
+        if (step <= -2) {
+            return -Math.floor(slack + more)
+        }
+        if (step < 1) {
+            return Math.round(tight - (tight + slack) * (1 - step) / 2)
+        }
+        if (step < root.rowSpacingDefault) {
+            return Math.round(tight + (usual - tight) * (step - 1) / (root.rowSpacingDefault - 1))
+        }
+        return Math.round(usual + (step - root.rowSpacingDefault) * Math.max(usual * 0.5, 8))
+    }
+    function setShowsRowSpacing(step: int) : void {
+        if (root.category !== "") {
+            root.set("rowSpacing." + root.category, step)
+        }
     }
 
     function setShowsPerRow(count: int) : void {

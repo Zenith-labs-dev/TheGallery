@@ -57,7 +57,7 @@ Item {
     signal dragEnded()
 
     width: tileWidth
-    height: picture.height + Tuning.values.gridTitleGap + label.height + countLabel.height
+    height: picture.height + Tuning.values.seasonTitleGap + label.height + countLabel.height
 
     Item {
         id: picture
@@ -227,7 +227,7 @@ Item {
         id: label
 
         anchors.top: picture.bottom
-        anchors.topMargin: Tuning.values.gridTitleGap
+        anchors.topMargin: Tuning.values.seasonTitleGap
         x: (root.tileWidth - width) / 2
         width: root.textWidth
         font.pointSize: Tuning.values.gridTitleSize

@@ -88,6 +88,10 @@ public:
     // { icon, tab } of a season. Empty when the show uses no preset or it has no such picture.
     Q_INVOKABLE QString showIcon(const QString &path) const;
     Q_INVOKABLE QVariantMap seasonIcon(const QString &path, int number, const QString &seasonName) const;
+    // How much of a picture (a file's url or path) is see-through at its top: the rows above
+    // the first one with anything drawn in it, as a share of the picture's longer side. 0 for
+    // a picture without see-through parts, or one that can't be read. Only reads.
+    Q_INVOKABLE qreal clearTopOf(const QString &picture) const;
     // The layout the preset in use brings for the show in path: { pack, columns, size }.
     // Empty when the show uses no preset or the pack has no layout.
     Q_INVOKABLE QVariantMap layoutFor(const QString &path) const;

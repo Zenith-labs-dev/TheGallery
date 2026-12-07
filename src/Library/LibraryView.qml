@@ -799,7 +799,7 @@ Item {
     readonly property var seasonLayout: {
         const title = root.currentTitle
         if (!title || root.presetRevision < 0) {
-            return {columns: 5, size: Tuning.seasonFolderDefault, key: ""}
+            return {columns: 5, size: Tuning.seasonFolderDefault, rows: Tuning.rowSpacingDefault, key: ""}
         }
         const preset = PresetStore.layoutFor(title.path)
         const key = "seasonLayout:" + title.path + (preset.pack ? "#" + preset.pack : "")
@@ -809,7 +809,8 @@ Item {
         if (!(size >= 1 && size <= Tuning.seasonFolderSteps)) {
             size = preset.columns === columns && preset.size >= 1 ? preset.size : Tuning.seasonFolderDefault
         }
-        return {columns: columns, size: size, key: key}
+        // (the row spacing of that layout: only what was picked here, a preset brings none)
+        return {columns: columns, size: size, rows: Tuning.rowSpacingStep(saved["rows" + columns]), key: key}
     }
 
     function setSeasonLayout(what: string, value: int) : void {
@@ -1252,23 +1253,53 @@ Item {
                             border.color: Qt.rgba(1, 1, 1, 0.16)
                         }
 
-                        contentItem: PerRowBox {
-                            text: perRowButton.name
-                            from: perRowButton.folders ? 1 : (perRowButton.episodes ? 3 : 4)
-                            to: perRowButton.folders ? Tuning.seasonFolderSteps : 12
-                            value: perRowButton.folders
-                                   ? root.seasonLayout.size
-                                   : perRowButton.episodes
-                                   // until a number is picked: how many fit now
-                                   ? (Tuning.episodesPerRow > 0 ? Tuning.episodesPerRow : Math.max(from, Math.min(to, root.episodesFitting)))
-                                   : Tuning.showsPerRow
-                            onChosen: count => {
-                                if (perRowButton.folders) {
-                                    root.setSeasonLayout("size" + root.seasonLayout.columns, count)
-                                } else if (perRowButton.episodes) {
-                                    Tuning.set("episodesPerRow", count)
-                                } else {
-                                    Tuning.setShowsPerRow(count)
+                        contentItem: Column {
+                            spacing: Kirigami.Units.largeSpacing
+
+                            PerRowBox {
+                                id: sizeBox
+
+                                // (the two sliders under each other, whatever their names)
+                                anchors.right: parent.right
+                                text: perRowButton.name
+                                from: perRowButton.folders ? 1 : (perRowButton.episodes ? 3 : 4)
+                                to: perRowButton.folders ? Tuning.seasonFolderSteps : 12
+                                value: perRowButton.folders
+                                       ? root.seasonLayout.size
+                                       : perRowButton.episodes
+                                       // until a number is picked: how many fit now
+                                       ? (Tuning.episodesPerRow > 0 ? Tuning.episodesPerRow : Math.max(from, Math.min(to, root.episodesFitting)))
+                                       : Tuning.showsPerRow
+                                onChosen: count => {
+                                    if (perRowButton.folders) {
+                                        root.setSeasonLayout("size" + root.seasonLayout.columns, count)
+                                    } else if (perRowButton.episodes) {
+                                        Tuning.set("episodesPerRow", count)
+                                    } else {
+                                        Tuning.setShowsPerRow(count)
+                                    }
+                                }
+                            }
+
+                            // "Row spacing": only how far the rows are from each other, the 8th
+                            // notch is the spacing the grid has by itself
+                            PerRowBox {
+                                anchors.right: parent.right
+                                text: "Row spacing"
+                                // (the notches are numbered from 1; what is kept is a step, see Tuning)
+                                from: Tuning.rowSpacingTightest + Tuning.rowSpacingShift
+                                to: Tuning.rowSpacingRoomiest + Tuning.rowSpacingShift
+                                value: Tuning.rowSpacingShift + (perRowButton.folders ? root.seasonLayout.rows
+                                     : perRowButton.episodes ? Tuning.episodesRowSpacing : Tuning.showsRowSpacing)
+                                onChosen: notch => {
+                                    const step = notch - Tuning.rowSpacingShift
+                                    if (perRowButton.folders) {
+                                        root.setSeasonLayout("rows" + root.seasonLayout.columns, step)
+                                    } else if (perRowButton.episodes) {
+                                        Tuning.set("episodesRowSpacing", step)
+                                    } else {
+                                        Tuning.setShowsRowSpacing(step)
+                                    }
                                 }
                             }
                         }
@@ -1551,7 +1582,7 @@ Item {
                     text: "Donate"
                     onClicked: donateDialog.bringUp()
 
-                    ToolTip.text: "Don't hate, donate."
+                    ToolTip.text: "Don't hate, donate!"
                     ToolTip.visible: hovered && !topBar.dragging
                     ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
@@ -1914,7 +1945,7 @@ Item {
                 leftPadding: Tuning.values.gridSideMargin
                 rightPadding: Tuning.values.gridSideMargin
                 columnSpacing: Tuning.values.gridGapX
-                rowSpacing: Tuning.values.gridGapY
+                rowSpacing: Tuning.rowGap(Tuning.showsRowSpacing, Tuning.values.gridGapY)
                 columns: Tuning.showsPerRow > 0
                          ? Tuning.showsPerRow
                          : Math.max(1, Math.floor((innerWidth + columnSpacing) / (posterWidth + columnSpacing)))
@@ -2026,7 +2057,7 @@ Item {
                 leftPadding: Tuning.values.gridSideMargin
                 rightPadding: Tuning.values.gridSideMargin
                 columnSpacing: Tuning.values.gridGapX
-                rowSpacing: Tuning.values.gridGapY
+                rowSpacing: Tuning.rowGap(Tuning.showsRowSpacing, Tuning.values.gridGapY)
                 columns: perRow
 
                 Repeater {
@@ -2080,7 +2111,7 @@ Item {
 
                 readonly property var seasons: root.seasonFoldersShown && root.currentTitle ? root.currentTitle.seasons : []
                 // the name and the number of episodes under a folder
-                readonly property real textHeight: Tuning.values.gridTitleGap + nameMetrics.height + countMetrics.height
+                readonly property real textHeight: Tuning.values.seasonTitleGap + nameMetrics.height + countMetrics.height
                 // How large the folders are is picked with "Folder size" (Tuning.seasonFolderSize),
                 // as a share of the largest size: the columns of a page next to each other with
                 // their gap, the distance to the curtains at both sides, and the curtains pulled
@@ -2146,8 +2177,25 @@ Item {
                 // rows past those of a page go on below with the same spacing
                 // never closer than a folder, its text and the room between rows: where even the
                 // smallest folders don't fit under each other on the page, it scrolls
-                readonly property real stepY: Math.max(tileHeight + rowGap,
-                                                       root.loneSpotRows < 2 ? 0 : (lastY - firstY) / (root.loneSpotRows - 1))
+                readonly property real usualStepY: Math.max(tileHeight + rowGap,
+                                                            root.loneSpotRows < 2 ? 0 : (lastY - firstY) / (root.loneSpotRows - 1))
+                // ("Row spacing": the room between the rows that this comes to, closer or wider)
+                // (a folder's picture keeps largeSpacing clear at its top, see SeasonTile)
+                // What is see-through at the top of every picture shown here, as pixels of a
+                // tile: the tightest row spacing takes that away too. None where a season
+                // has no picture of its own (a folder is drawn for it).
+                readonly property real clearTop: {
+                    if (root.seasonLayout.rows > Tuning.rowSpacingTightest || seasons.length === 0) {
+                        return 0
+                    }
+                    let least = 1
+                    for (const season of seasons) {
+                        const icon = root.seasonPicture(season).icon
+                        least = Math.min(least, icon ? PresetStore.clearTopOf(icon) : 0)
+                    }
+                    return least * Math.max(0, tileWidth - Kirigami.Units.largeSpacing * 2)
+                }
+                readonly property real stepY: tileHeight + Tuning.rowGap(root.seasonLayout.rows, usualStepY - tileHeight, Kirigami.Units.largeSpacing, clearTop)
                 function spotX(spot: int) : real {
                     return firstX + (spot % root.loneSpotColumns) * stepX
                 }
@@ -2388,6 +2436,9 @@ Item {
                                 path: modelData.path
                                 number: index + 1
                                 thumbnailWidth: root.episodeThumbWidth
+                                // ("Row spacing": a Flow has one spacing for both ways, so the
+                                // tile itself is that much taller or shorter for the rows)
+                                extraBelow: Tuning.rowGap(Tuning.episodesRowSpacing, root.episodeGap) - root.episodeGap
                                 current: modelData.path === root.resumePath
                                 playing: modelData.path === root.nowPlayingPath
                                 thumbnails: episodeThumbnails

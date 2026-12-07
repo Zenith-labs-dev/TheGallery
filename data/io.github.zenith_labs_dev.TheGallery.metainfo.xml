@@ -11,7 +11,9 @@
   <launchable type="desktop-id">io.github.zenith_labs_dev.TheGallery.desktop</launchable>
   <metadata_license>CC-BY-4.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <url type="homepage">https://zenith-labs-dev.github.io</url>
+  <url type="homepage">https://github.com/Zenith-labs-dev/TheGallery</url>
+  <url type="bugtracker">https://github.com/Zenith-labs-dev/TheGallery/issues</url>
+  <url type="vcs-browser">https://github.com/Zenith-labs-dev/TheGallery</url>
   <url type="donation">https://ko-fi.com/zenithlabsdev</url>
   <summary>Your TV shows and movies as a library, with a player built in</summary>
   <developer id="io.github.zenith_labs_dev">
@@ -19,18 +21,18 @@
   </developer>
   <description>
     <p>The Gallery turns the folders of TV shows and movies on your drive into a library you can browse with posters, seasons and episodes, and plays them.</p>
+    <p>Your videos are safe. The Gallery only ever reads your video files. It can't change, move or delete them, and your drives are read-only to it. It only saves to its own settings, your Gallery Presets and Gallery screenshots folders, and an export folder you choose yourself, and moves presets you delete to the Trash.</p>
     <ul>
       <li>Shows, seasons and episodes laid out as posters, folders and thumbnails</li>
       <li>Movies with posters, descriptions and cast</li>
       <li>Remembers what you watched and continues where you stopped</li>
       <li>Skips intros and credits</li>
       <li>Icon presets to dress up a show's season folders</li>
-      <li>Never renames, moves or deletes anything in your library</li>
     </ul>
-    <p>The Gallery is based on Haruna (https://haruna.kde.org), the media player by George Florea Bănuș and the Haruna contributors.</p>
+    <p>The Gallery is based on Haruna, the KDE media player by George Florea Bănuș and the Haruna contributors.</p>
   </description>
   <releases>
-    <release version="1.0.0" date="2026-12-06">
+    <release version="1.0.0" date="2026-12-07">
       <description>
         <p>First release of The Gallery.</p>
       </description>
@@ -38,160 +40,24 @@
   </releases>
   <screenshots>
     <screenshot type="default">
-      <caption>Haruna main window</caption>
-      <caption xml:lang="ar">النافذة الرئيسة لهارونا</caption>
-      <caption xml:lang="ca">Finestra principal de l'Haruna</caption>
-      <caption xml:lang="ca-valencia">Finestra principal d'Haruna</caption>
-      <caption xml:lang="cs">Hlavní okno Haruna</caption>
-      <caption xml:lang="de">Haruna-Hauptfenster</caption>
-      <caption xml:lang="en-GB">Haruna main window</caption>
-      <caption xml:lang="eo">Haruna ĉefa fenestro</caption>
-      <caption xml:lang="es">Ventana principal de Haruna</caption>
-      <caption xml:lang="eu">Haruna, leiho nagusia</caption>
-      <caption xml:lang="fi">Harunan pääikkuna</caption>
-      <caption xml:lang="fr">Fenêtre principale de Haruna</caption>
-      <caption xml:lang="gl">Xanela principal de Haruna.</caption>
-      <caption xml:lang="he">החלון הראשי של Haruna</caption>
-      <caption xml:lang="hi">हारुना मुख्य विंडो</caption>
-      <caption xml:lang="ia">Fenestra principal de Haruna</caption>
-      <caption xml:lang="id">Jendela utama Haruna</caption>
-      <caption xml:lang="it">Finestra principale di Haruna</caption>
-      <caption xml:lang="ka">Haruna-ის მთავარი ფანჯარა</caption>
-      <caption xml:lang="ko">Haruna 주 창</caption>
-      <caption xml:lang="lt">Haruna pagrindinis langas</caption>
-      <caption xml:lang="lv">„Haruna“ galvenais logs</caption>
-      <caption xml:lang="nl">Hoofdvenster van Haruna</caption>
-      <caption xml:lang="pl">Główne okno Haruna</caption>
-      <caption xml:lang="pt">Janela principal do Haruna</caption>
-      <caption xml:lang="pt-BR">Janela principal do Haruna</caption>
-      <caption xml:lang="ro">Fereastra principală Haruna</caption>
-      <caption xml:lang="ru">Главное окно Haruna</caption>
-      <caption xml:lang="sa">हारुणा मुख्य खिडकी</caption>
-      <caption xml:lang="sk">Hlavné okno Haruna</caption>
-      <caption xml:lang="sl">Haruna glavno okno</caption>
-      <caption xml:lang="sv">Haruna huvudfönster</caption>
-      <caption xml:lang="ta">ஹருணாவின் பிரதான சாளரம்</caption>
-      <caption xml:lang="tr">Haruna ana penceresi</caption>
-      <caption xml:lang="uk">Головне вікно Haruna</caption>
-      <caption xml:lang="zh-CN">Haruna 主窗口</caption>
-      <caption xml:lang="zh-TW">Haruna 主視窗</caption>
-      <image>https://cdn.kde.org/screenshots/haruna/haruna-breeze-light.png</image>
+      <caption>The home screen: your library folders as cards</caption>
+      <image>https://raw.githubusercontent.com/Zenith-labs-dev/TheGallery/main/screenshots/home.png</image>
     </screenshot>
     <screenshot>
-      <caption>Haruna main window, breeze dark color scheme</caption>
-      <caption xml:lang="ar">النافذة الرئيسة لهارونا بالسمة الغامقة</caption>
-      <caption xml:lang="ca">Finestra principal de l'Haruna amb l'esquema de color Brisa fosca</caption>
-      <caption xml:lang="ca-valencia">Finestra principal d'Haruna amb l'esquema de color Brisa fosca</caption>
-      <caption xml:lang="cs">Hlavní okno Haruna, tmavý motiv Breeze</caption>
-      <caption xml:lang="de">Haruna-Hauptfenster, Farbschema Breeze dunkel</caption>
-      <caption xml:lang="en-GB">Haruna main window, breeze dark colour scheme</caption>
-      <caption xml:lang="eo">Haruna ĉefa fenestro, brizo malhela kolorskemo</caption>
-      <caption xml:lang="es">Ventana principal de Haruna con el esquema de color Brisa oscuro</caption>
-      <caption xml:lang="eu">Harunaren leiho nagusia, breeze iluna kolore-antolaera</caption>
-      <caption xml:lang="fi">Harunan pääikkuna tummalla Breeze-väriteemalla</caption>
-      <caption xml:lang="fr">Fenêtre principale de Haruna, thème « Breeze » de couleur sombre</caption>
-      <caption xml:lang="gl">Xanela principal de Haruna, esquema de cores escuro de Brisa.</caption>
-      <caption xml:lang="he">החלון הראשי של Haruna, ערכת צבע כהה של בריזה</caption>
-      <caption xml:lang="id">Jendela utama Haruna, skema warna breeze gelap</caption>
-      <caption xml:lang="it">Finestra principale di Haruna, schema di colori Brezza scuro</caption>
-      <caption xml:lang="ka">Haruna-ის მთავარი ფანჯარა, მუქი ფერის სქემა Breeze</caption>
-      <caption xml:lang="ko">Haruna 주 창, 어두운 Breeze 색 구성표</caption>
-      <caption xml:lang="lt">Haruna pagrindinis langas, breeze tamsus spalvų rinkinys</caption>
-      <caption xml:lang="lv">„Haruna“ galvenais logs ar „Breeze“ tumšo motīvu</caption>
-      <caption xml:lang="nl">Hoofdvenster van Haruna, donker kleurenschema van breeze</caption>
-      <caption xml:lang="pl">Główne okno Haruna, zestaw barw czarnej bryzy</caption>
-      <caption xml:lang="pt">Janela principal do Haruna, esquema de cores Brisa Escuro</caption>
-      <caption xml:lang="pt-BR">Janela principal do Haruna, esquema de cor breeze dark</caption>
-      <caption xml:lang="ro">Fereastra principală Haruna, schema de culori Briză întunecat</caption>
-      <caption xml:lang="ru">Главное окно Haruna, цветовая схема breeze dark</caption>
-      <caption xml:lang="sa">हारुणा मुख्य खिडकी, वायु गहरे रंग योजना</caption>
-      <caption xml:lang="sk">Hlavné okno Haruna, tmavá farebná schéma Breeze</caption>
-      <caption xml:lang="sl">Haruna glavno okno, barvna shema temne sapice</caption>
-      <caption xml:lang="sv">Haruna huvudfönster, breeze mörkt färgschema</caption>
-      <caption xml:lang="ta">ஹருணாவின் பிரதான சாளரம், கருமையான பிரீஸ் நிறத்திட்டத்தில்</caption>
-      <caption xml:lang="tr">Esinti Koyu renk şeması ile Haruna ana penceresi</caption>
-      <caption xml:lang="uk">Головне вікно Haruna, схема кольорів breeze dark</caption>
-      <caption xml:lang="zh-CN">Haruna 主窗口，使用 Breeze Dark 配色方案</caption>
-      <caption xml:lang="zh-TW">Haruna 主視窗，Breeze Dark 配色方案</caption>
-      <image>https://cdn.kde.org/screenshots/haruna/haruna-breeze-dark.png</image>
+      <caption>A category with its shows as posters</caption>
+      <image>https://raw.githubusercontent.com/Zenith-labs-dev/TheGallery/main/screenshots/anime.png</image>
     </screenshot>
     <screenshot>
-      <caption>Haruna without menubar and toolbar</caption>
-      <caption xml:lang="ar">هارونا بلا شريط أدوات أو قائمة تشغيل</caption>
-      <caption xml:lang="ca">L'Haruna sense la barra de menús i la barra d'eines</caption>
-      <caption xml:lang="ca-valencia">Haruna sense la barra de menús i la barra d'eines</caption>
-      <caption xml:lang="cs">Haruna bez nabídky a panelu nástrojů</caption>
-      <caption xml:lang="de">Haruna ohne Menü- und Werkzeugleiste</caption>
-      <caption xml:lang="en-GB">Haruna without menubar and toolbar</caption>
-      <caption xml:lang="eo">Haruna sen menubreto kaj ilobreto</caption>
-      <caption xml:lang="es">Haruna sin las barras de menú ni de herramientas</caption>
-      <caption xml:lang="eu">Haruna menu-barra eta tresna-barra gabe</caption>
-      <caption xml:lang="fi">Haruna valikko- ja työkaluriveittä</caption>
-      <caption xml:lang="fr">Haruna sans barre de menus et barre d'outils</caption>
-      <caption xml:lang="gl">Haruna sen a barra de menú e a barra de ferramentas.</caption>
-      <caption xml:lang="he">Haruna בלי סרגלי תפריטים וכלים</caption>
-      <caption xml:lang="hi">मेनूबार और औज़ार पट्टी के बिना हारुना</caption>
-      <caption xml:lang="id">Haruna tanpa bilah menu dan bilah alat</caption>
-      <caption xml:lang="it">Haruna senza barra dei menu e barra degli strumenti</caption>
-      <caption xml:lang="ka">Haruna მენიუსა და ხელსაწყოების ზოლის გარეშე</caption>
-      <caption xml:lang="ko">메뉴 표시줄과 도구 모음을 숨긴 Haruna</caption>
-      <caption xml:lang="lt">Haruna be meniu juostos ir įrankių juostos</caption>
-      <caption xml:lang="lv">„Haruna“ bez izvēļņu joslas un rīkjoslas</caption>
-      <caption xml:lang="nl">Haruna zonder menubalk en werkbalk</caption>
-      <caption xml:lang="pl">Haruna bez paska menu i narzędzi</caption>
-      <caption xml:lang="pt">O Haruna sem o menu e barra de ferramentas</caption>
-      <caption xml:lang="pt-BR">Haruna sem a barra de menu e de ferramentas</caption>
-      <caption xml:lang="ro">Haruna fără bare de meniu și de unelte</caption>
-      <caption xml:lang="ru">Окно Haruna без строки меню и панели инструментов</caption>
-      <caption xml:lang="sa">मेनूबारं टूलबारं च विना हारुना</caption>
-      <caption xml:lang="sk">Haruna bez panela menu a panela nástrojov</caption>
-      <caption xml:lang="sl">Haruna brez menijske vrstice in orodne vrstice</caption>
-      <caption xml:lang="sv">Haruna utan menyrad och verktygsrad</caption>
-      <caption xml:lang="ta">கருவிப்பட்டையும் பட்டிப்பட்டையும் இல்லாமல் ஹருணா</caption>
-      <caption xml:lang="tr">menü çubuğu ve araç çubuğu olmadan Haruna</caption>
-      <caption xml:lang="uk">Haruna без смужки меню і панелі інструментів</caption>
-      <caption xml:lang="zh-CN">不显示菜单栏和工具栏状态的 Haruna</caption>
-      <caption xml:lang="zh-TW">隱藏選單列和工具列的 Haruna</caption>
-      <image>https://cdn.kde.org/screenshots/haruna/haruna-minimal.png</image>
+      <caption>Another category of shows</caption>
+      <image>https://raw.githubusercontent.com/Zenith-labs-dev/TheGallery/main/screenshots/live-action.png</image>
     </screenshot>
     <screenshot>
-      <caption>Haruna settings window</caption>
-      <caption xml:lang="ar">نافذة إعدادات هارونا</caption>
-      <caption xml:lang="ca">Finestra de configuració de l'Haruna</caption>
-      <caption xml:lang="ca-valencia">Finestra de configuració d'Haruna</caption>
-      <caption xml:lang="cs">Okno nastavení Haruna</caption>
-      <caption xml:lang="de">Haruna-Einstellungsfenster</caption>
-      <caption xml:lang="en-GB">Haruna settings window</caption>
-      <caption xml:lang="eo">Fenestro de agordoj de Haruna</caption>
-      <caption xml:lang="es">Ventana de preferencias de Haruna</caption>
-      <caption xml:lang="eu">Haruna, ezarpenen leihoa</caption>
-      <caption xml:lang="fi">Harunan asetusikkuna</caption>
-      <caption xml:lang="fr">Fenêtre de configuration de Haruna</caption>
-      <caption xml:lang="gl">Xanela de configuración de Haruna.</caption>
-      <caption xml:lang="he">חלון ההגדרות של Haruna</caption>
-      <caption xml:lang="hi">हारुना विन्यास विंडो</caption>
-      <caption xml:lang="id">Jendela pengaturan Haruna</caption>
-      <caption xml:lang="it">Finestra delle impostazioni di Haruna</caption>
-      <caption xml:lang="ka">Haruna-ის მორგების ფანჯარა</caption>
-      <caption xml:lang="ko">Haruna 설정 창</caption>
-      <caption xml:lang="lt">Haruna nuostatų langas</caption>
-      <caption xml:lang="lv">Haruna iestatījumu logs</caption>
-      <caption xml:lang="nl">Instellingenvenster van Haruna</caption>
-      <caption xml:lang="pl">Okno ustawień Haruna</caption>
-      <caption xml:lang="pt">Janela de configuração do Haruna</caption>
-      <caption xml:lang="pt-BR">Janela de configurações do Haruna</caption>
-      <caption xml:lang="ro">Fereastra de configurare Haruna</caption>
-      <caption xml:lang="ru">Окно параметров Haruna</caption>
-      <caption xml:lang="sa">हारुणा सेटिंग्स् विण्डो</caption>
-      <caption xml:lang="sk">Okno nastavení Haruna</caption>
-      <caption xml:lang="sl">Haruna okno nastavitev</caption>
-      <caption xml:lang="sv">Haruna inställningsfönster</caption>
-      <caption xml:lang="ta">ஹருனாவின் அமைப்புச்சாளரம்</caption>
-      <caption xml:lang="tr">Haruna ayarlar penceresi</caption>
-      <caption xml:lang="uk">Вікно параметрів Haruna</caption>
-      <caption xml:lang="zh-CN">Haruna 设置窗口</caption>
-      <caption xml:lang="zh-TW">Haruna 設定視窗</caption>
-      <image>https://cdn.kde.org/screenshots/haruna/haruna-shortcuts-settings.png</image>
+      <caption>A show with its season folders, dressed up by an icon preset</caption>
+      <image>https://raw.githubusercontent.com/Zenith-labs-dev/TheGallery/main/screenshots/season-folders.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The episodes of a season as thumbnails</caption>
+      <image>https://raw.githubusercontent.com/Zenith-labs-dev/TheGallery/main/screenshots/episodes.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.0"/>

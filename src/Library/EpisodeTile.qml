@@ -35,8 +35,14 @@ Item {
     signal activated()
     signal contextMenuRequested()
 
+    // taller or shorter than what is in it: more or less room to the row below
+    property real extraBelow: 0
+
     width: thumbnailWidth
-    height: frame.height + Kirigami.Units.smallSpacing + label.height
+    // from the thumbnail to the name under it, as under the posters and the season folders
+    readonly property real titleGap: Tuning.values.gridTitleGap
+
+    height: frame.height + titleGap + label.height + extraBelow
 
     Component.onCompleted: root.thumbnail = root.thumbnails.request(root.path)
 
@@ -107,7 +113,7 @@ Item {
         id: label
 
         anchors.top: frame.bottom
-        anchors.topMargin: Kirigami.Units.smallSpacing
+        anchors.topMargin: root.titleGap
         width: root.thumbnailWidth
         // always room for two lines, so that rows line up
         height: fontMetrics.lineSpacing * 2

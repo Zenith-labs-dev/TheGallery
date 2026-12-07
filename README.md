@@ -11,17 +11,16 @@ SPDX-License-Identifier: CC-BY-4.0
 
 <h1 align="center">The Gallery</h1>
 
+<p align="center"><em>"Excellence is a necessity."</em> — Zenith Labs</p>
+
 <p align="center">
   Your TV shows and movies as a beautiful library, with a player built in.<br>
   Free and open source, by Zenith Labs.
 </p>
 
-<!--
-  SCREENSHOT TO ADD: save the main screenshot as docs/screenshots/home.png,
-  then move the line below out of this comment.
+![The Gallery's home screen](./screenshots/home.png)
 
-  ![The Gallery's home screen](./docs/screenshots/home.png)
--->
+**Your videos are safe.** The Gallery only ever reads your video files. It can't change, move or delete them, and your drives are read-only to it. It only saves to its own settings, your Gallery Presets and Gallery screenshots folders, and an export folder you choose yourself, and moves presets you delete to the Trash.
 
 ## Features
 
@@ -32,8 +31,6 @@ SPDX-License-Identifier: CC-BY-4.0
 - **Icon presets.** Dress up a show's season folders with a preset pack, or save your own to share.
 - **A real player built in.** Plays with mpv, can skip intros and credits, and can send the video to a second screen such as a TV.
 - **Find more to watch.** Links to look up a show or movie on Blu-ray.
-
-The Gallery never renames, moves or deletes the files in your library.
 
 ## Getting started
 
@@ -46,11 +43,12 @@ A Flatpak is coming soon.
 You need [Flatpak](https://flatpak.org/setup/) with the Flathub remote set up. Then:
 
 ```bash
-# in the folder you cloned this repository into
+git clone https://github.com/Zenith-labs-dev/TheGallery.git
+cd TheGallery
 flatpak install flathub org.flatpak.Builder
 flatpak run org.flatpak.Builder --user --install --force-clean \
     --install-deps-from=flathub --state-dir=../gallery-build/state \
-    ../gallery-build/app .flatpak-manifest.yml
+    ../gallery-build/app io.github.zenith_labs_dev.TheGallery.yml
 flatpak run io.github.zenith_labs_dev.TheGallery
 ```
 
@@ -80,7 +78,6 @@ The Gallery is free. If you enjoy it, you can support its development:
 
 - [Ko-fi](https://ko-fi.com/zenithlabsdev)
 - [Patreon](https://patreon.com/zenithlabs)
-- Website: [zenith-labs-dev.github.io](https://zenith-labs-dev.github.io)
 
 ## Credits and licence
 
