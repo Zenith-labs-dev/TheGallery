@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -11,9 +12,9 @@ import QtQuick.Controls
 
 import org.kde.kirigami as Kirigami
 
-// A small slider for a whole number, made like the ruler sliders of Muon ("Trail brightness"):
+// A small ruler slider for a whole number:
 //   (−)  a ruler with a tick per step and a grip  (+)   and the number centred under the ruler.
-// Sizes, colours and behaviour are taken from there:
+// Its sizes, colours and behaviour:
 //  - the ticks up to the number are bright, the ones after it faint; every 5th is taller
 //  - a press anywhere on the ruler puts the grip there and drags it, step by step
 //  - − and + in small rings move one step
@@ -30,7 +31,7 @@ Item {
     // another number was picked: by dragging, with a button, with the wheel or typed
     signal chosen(int count)
 
-    // ---- Muon's measures (at scale 1) ----
+    // ---- measures (at scale 1) ----
     readonly property color ink: "#e6e6e6"            // its "menu text"
     readonly property int buttonSize: 16              // the − / + rings
     readonly property int buttonGap: 8                // ring to ruler

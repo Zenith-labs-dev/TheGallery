@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -191,19 +192,37 @@ void Application::setupAboutData()
     m_aboutData.setComponentName(u"thegallery"_s);
     m_aboutData.setDisplayName(u"The Gallery"_s);
     m_aboutData.setVersion(Application::version().toUtf8());
-    m_aboutData.setShortDescription(u"Based on Haruna by the KDE community"_s);
-    m_aboutData.setLicense(KAboutLicense::GPL_V3);
-    m_aboutData.setCopyrightStatement(i18nc("copyright statement, use copyright symbol and en dash for the year range", "© 2019–2025"));
-    m_aboutData.setHomepage(u"https://haruna.kde.org"_s);
-    m_aboutData.setBugAddress(u"https://bugs.kde.org/enter_bug.cgi?product=Haruna"_s.toUtf8());
+    m_aboutData.setShortDescription(u"A TV-show and movie library player by Zenith Labs, based on Haruna"_s);
+    m_aboutData.setLicense(KAboutLicense::GPL_V3, KAboutLicense::OrLaterVersions);
+    // (the fork's own line first; Haruna's, as Haruna states it, stays)
+    m_aboutData.setCopyrightStatement(u"Copyright (C) 2026 Zenith Labs\nHaruna: %1 George Florea Bănuș and the Haruna contributors"_s.arg(
+        i18nc("copyright statement, use copyright symbol and en dash for the year range", "© 2019–2025")));
+    m_aboutData.setHomepage(u"https://zenith-labs-dev.github.io"_s);
+    // (not KDE's bug tracker: Haruna's developers are not the ones to ask about this fork)
+    m_aboutData.setBugAddress("https://zenith-labs-dev.github.io");
     m_aboutData.setDesktopFileName(u"io.github.zenith_labs_dev.TheGallery"_s);
-    m_aboutData.setOtherText(u"Based on Haruna by the KDE community"_s);
+    m_aboutData.setOtherText(u"Based on Haruna (https://haruna.kde.org) by George Florea Bănuș and the Haruna contributors"_s);
+
     m_aboutData.setUrl(KAboutData::Donation, u"https://github.com/sponsors/g-fb"_s);
 
+    m_aboutData.addAuthor(u"Zenith Labs"_s, u"The Gallery"_s, QString{}, u"https://zenith-labs-dev.github.io"_s);
     m_aboutData.addAuthor(i18nc("@info:credit", "George Florea Bănuș"),
-                          i18nc("@info:credit", "Developer"),
+                          u"Developer of Haruna, the player The Gallery is based on"_s,
                           u"georgefb899@gmail.com"_s,
                           u"https://georgefb.com"_s);
+
+    // what it is made with, each with its licence (shown on the About page, see SettingsWindow.qml)
+    m_aboutData.addComponent(u"Haruna"_s,
+                             u"The video player The Gallery is a fork of"_s,
+                             QString{},
+                             u"https://haruna.kde.org"_s,
+                             KAboutLicense::GPL_V3);
+    m_aboutData.addComponent(u"Qt"_s, u"Application framework"_s, QString::fromLatin1(qVersion()), u"https://www.qt.io"_s, KAboutLicense::LGPL_V3);
+    m_aboutData.addComponent(u"KDE Frameworks"_s,
+                             u"Libraries by the KDE community"_s,
+                             QStringLiteral(KCONFIG_VERSION_STRING),
+                             u"https://develop.kde.org/products/frameworks"_s,
+                             KAboutLicense::LGPL_V2_1);
 
     QPointer self(this);
     QThreadPool::globalInstance()->start([self]() {

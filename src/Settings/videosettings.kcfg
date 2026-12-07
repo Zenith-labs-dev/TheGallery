@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
  SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ SPDX-FileCopyrightText: 2026 Zenith Labs
 
  SPDX-License-Identifier: GPL-3.0-or-later
  -->
@@ -9,7 +10,7 @@
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
                           http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
   <kcfgfile name="thegallery/thegallery.conf" />
-  <include>QStandardPaths</include>
+  <include>foldernames.h</include>
   <group name="Video">
   <entry name="DefaultCover" type="String"></entry>
   <entry name="ScreenshotFormat" type="String">
@@ -17,8 +18,8 @@
   </entry>
     <entry name="ScreenshotTemplate" type="String">
       <code>
-        QString screenshotsFolder = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
-        screenshotsFolder.append(QStringLiteral("/Haruna screenshots/%F-%n"));
+        QString screenshotsFolder = FolderNames::screenshotsFolder();
+        screenshotsFolder.append(QStringLiteral("/%F-%n"));
       </code>
       <default code="true">screenshotsFolder</default>
     </entry>

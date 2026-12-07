@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -44,10 +45,6 @@ public:
     static PresetEquip *create(QQmlEngine *, QJSEngine *);
 
     bool copying() const;
-
-    // What a file name says about its episode: { season, episode, absolute }, -1 where it
-    // says nothing. "Show S12E03" -> season 12, episode 3; "Show - 215 [1080p]" -> absolute 215.
-    Q_INVOKABLE static QVariantMap episodeOf(const QString &fileName);
 
     // The seasons of a show of the library (title as Library gives it) with the overall
     // episode numbers their files cover: [ { number, folder, first, last, count } ], first

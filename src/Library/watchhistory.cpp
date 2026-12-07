@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -117,11 +118,6 @@ QString WatchHistory::resumeEpisode(const QStringList &episodePaths) const
         return episodePaths.at(last + 1);
     }
     return episodePaths.at(last);
-}
-
-bool WatchHistory::isWatched(const QString &path) const
-{
-    return m_entries.value(path).toObject().value(u"watched"_s).toBool();
 }
 
 void WatchHistory::load()

@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2022 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -45,7 +46,7 @@ ActionsModel::ActionsModel(QObject *parent)
     m_actions << action;
 
     action.name = u"sponsorAction"_s;
-    action.text = i18nc("@action", "Sponsor Haruna");
+    action.text = u"Support The Gallery"_s;
     action.iconName = u"help-donate-ars"_s;
     action.defaultShortcut = Qt::Key_Dollar;
     action.shortcut = getShortcut(action.name, action.defaultShortcut);

@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -26,6 +27,7 @@ Item {
     required property InputPopup m_openUrlPopup
 
     signal openSettingsWindow(int page)
+    signal openDonateWindow()
     signal openFileDialog()
     signal openFolderDialog()
     signal openSubtitleDialog()
@@ -92,11 +94,12 @@ Item {
         }
 
         function onReportBugAction() {
-            Qt.openUrlExternally("https://bugs.kde.org/enter_bug.cgi?product=Haruna")
+            Qt.openUrlExternally("https://zenith-labs-dev.github.io")
         }
 
         function onSponsorAction() {
-            Qt.openUrlExternally("https://github.com/sponsors/g-fb")
+            // "Support The Gallery": the library's Donate window
+            root.openDonateWindow()
         }
 
         function onAudioCycleUpAction() {

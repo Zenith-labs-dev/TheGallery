@@ -1,4 +1,4 @@
-# Colours of Muon's default theme "Muon Dark", so that Haruna and Muon look like a family.
+# The Gallery's own dark colours.
 # Anything that theme has no colour for is white. No pink anywhere.
 
 [ColorEffects:Disabled]
@@ -134,8 +134,8 @@ ForegroundPositive=255,255,255
 ForegroundVisited=245,240,90
 
 [General]
-ColorScheme=MuonDark
-Name=Muon Dark
+ColorScheme=GalleryDark
+Name=Gallery Dark
 
 [KDE]
 contrast=4

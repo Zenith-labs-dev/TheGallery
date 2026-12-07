@@ -1,5 +1,6 @@
 #
 # SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+# SPDX-FileCopyrightText: 2026 Zenith Labs
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
@@ -30,5 +31,5 @@ ecm_install_icons(
 )
 
 install(FILES io.github.zenith_labs_dev.TheGallery.desktop DESTINATION ${KDE_INSTALL_APPDIR})
-install(FILES color-schemes/MuonDark.colors DESTINATION ${KDE_INSTALL_DATADIR}/color-schemes)
+install(FILES color-schemes/GalleryDark.colors DESTINATION ${KDE_INSTALL_DATADIR}/color-schemes)
 install(FILES io.github.zenith_labs_dev.TheGallery.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})

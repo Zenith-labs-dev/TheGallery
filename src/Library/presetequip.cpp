@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -173,12 +174,6 @@ PresetEquip::PresetEquip()
 bool PresetEquip::copying() const
 {
     return m_copying;
-}
-
-QVariantMap PresetEquip::episodeOf(const QString &fileName)
-{
-    const auto episode = parseEpisode(QFileInfo(fileName).completeBaseName());
-    return QVariantMap{{u"season"_s, episode.season}, {u"episode"_s, episode.episode}, {u"absolute"_s, episode.absolute}};
 }
 
 QVariantList PresetEquip::seasonRanges(const QVariantMap &title)

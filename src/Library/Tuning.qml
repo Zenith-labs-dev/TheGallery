@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -60,26 +61,6 @@ QtObject {
         }
         const saved = root.overrides["showsPerRow." + root.category] ?? 0
         return saved >= 4 && saved <= 12 ? saved : root.defaultShowsPerRow
-    }
-
-    // The mouse wheel over a "Shows per row" box: down is one more, up one less, from 4 to 12
-    // without wrapping around. Takes the wheel's angleDelta.y; a notch is 120, the smaller
-    // steps of a touchpad are added up to notches.
-    property int wheelRest: 0
-    function wheelShowsPerRow(angleDeltaY: int) : void {
-        if (root.category === "" || angleDeltaY === 0) {
-            return
-        }
-        root.wheelRest += angleDeltaY
-        const notches = root.wheelRest > 0 ? Math.floor(root.wheelRest / 120) : Math.ceil(root.wheelRest / 120)
-        if (notches === 0) {
-            return
-        }
-        root.wheelRest -= notches * 120
-        const next = Math.max(4, Math.min(12, root.showsPerRow - notches))
-        if (next !== root.showsPerRow) {
-            root.setShowsPerRow(next)
-        }
     }
 
     // One setting for all episode pages: how many episode thumbnails per row (3 to 12), they

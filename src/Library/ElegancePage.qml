@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -13,8 +14,8 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 // "Presets" (once named "Elegance"): the home of all the icon presets. Every pack that was added, as tiles grouped
-// by show (the newest version first), with its switch, a look at all its pictures and
-// "Share". The packs live as .zip files in ~/Haruna Presets (PresetStore.exportFolder): what
+// by show (the newest version first), with its switch and a look at all its pictures.
+// The packs live as .zip files in ~/Gallery Presets (PresetStore.exportFolder): what
 // is put into that folder is added when this page opens.
 ScrollView {
     id: root

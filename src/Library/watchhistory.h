@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -41,7 +42,6 @@ public:
     // the one played last, or the one after it if that one was watched to the end.
     // Empty if none of them was ever played.
     Q_INVOKABLE QString resumeEpisode(const QStringList &episodePaths) const;
-    Q_INVOKABLE bool isWatched(const QString &path) const;
     // How much of path was watched, for the line on its thumbnail:
     // 0 never started, 1 watched to the end, else how far the saved position is.
     Q_INVOKABLE double progress(const QString &path) const;

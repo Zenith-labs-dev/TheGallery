@@ -1,8 +1,29 @@
 <!--
 SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+SPDX-FileCopyrightText: 2026 Zenith Labs
 
 SPDX-License-Identifier: CC-BY-4.0
 -->
+
+# The Gallery
+
+A TV-show and movie library player by Zenith Labs.
+
+Copyright (C) 2026 Zenith Labs. Licensed under the GNU General Public License, version 3 or
+later (see [LICENSES/GPL-3.0-or-later.txt](./LICENSES/GPL-3.0-or-later.txt)).
+
+The Gallery is a fork of [Haruna](https://haruna.kde.org), the media player by George Florea
+Bănuș and the Haruna contributors, which is licensed under GPL-3.0-or-later. Haruna's copyright
+notices are kept in every file, and its own README follows below unchanged. Bugs in The Gallery
+are not Haruna's: please do not report them to KDE.
+
+It plays video with [mpv](https://mpv.io) and is built with Qt and KDE Frameworks. Movie details
+come from TMDB, Wikipedia and Wikidata: this product uses the TMDB API but is not endorsed or
+certified by TMDB.
+
+----
+
+# Haruna's README
 
 ### [Read before reporting a bug or requesting a feature](./bugs_and_feature_requests.md)
 

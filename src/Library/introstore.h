@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -35,8 +36,6 @@ class IntroStore : public QObject
 
     // background work is held back while a video plays
     Q_PROPERTY(bool playbackActive READ playbackActive WRITE setPlaybackActive NOTIFY playbackActiveChanged)
-    // seasons still to analyse
-    Q_PROPERTY(int pendingCount READ pendingCount NOTIFY pendingCountChanged)
 
 public:
     static IntroStore *instance();
@@ -44,7 +43,6 @@ public:
 
     bool playbackActive() const;
     void setPlaybackActive(bool active);
-    int pendingCount() const;
 
     // { intro: { start, end, source }, credits: { ... } } of the episode at path, either may be missing
     Q_INVOKABLE QVariantMap rangesFor(const QString &path) const;
@@ -63,7 +61,6 @@ public:
 Q_SIGNALS:
     void changed();
     void playbackActiveChanged();
-    void pendingCountChanged();
 
 private:
     struct Job {

@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -212,7 +213,7 @@ Row {
         }
     }
 
-    // a pack of the pictures the show and its seasons use now, saved to ~/Haruna Presets
+    // a pack of the pictures the show and its seasons use now, saved to ~/Gallery Presets
     Rectangle {
         visible: !root.collapsed
         anchors.verticalCenter: parent.verticalCenter

@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2022 Kartikey Subramanium <kartikey@tutanota.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */

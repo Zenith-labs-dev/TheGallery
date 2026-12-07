@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -369,6 +370,12 @@ Item {
     property bool setupOpen: false
     // the gear on the home screen was clicked
     signal settingsRequested()
+
+    // the Help menu's "Support The Gallery": the same window as the Donate button's
+    function openDonate() : void {
+        donateDialog.bringUp()
+    }
+
     // Back on the Elegance page, when it was opened from the player
     signal backToPlayerRequested()
 
@@ -1159,7 +1166,7 @@ Item {
                                     width: 4
                                     height: 4
                                     radius: 1
-                                    // Muon Dark: "buttons active", white on hover
+                                    // Gallery Dark: "buttons active", white on hover
                                     color: perRowButton.hovered || perRowPanel.visible ? "#ffffff" : "#e1e1e1"
                                 }
                             }
@@ -1199,7 +1206,7 @@ Item {
                         enter: null
                         exit: null
 
-                        // Muon Dark
+                        // Gallery Dark
                         background: Rectangle {
                             color: "#141414"
                             radius: 4
@@ -1521,7 +1528,7 @@ Item {
                     implicitWidth: Tuning.values.gearSize + Kirigami.Units.largeSpacing * 2
                     implicitHeight: implicitWidth
 
-                    // Muon Dark: "menu highlight"
+                    // Gallery Dark: "menu highlight"
                     Rectangle {
                         anchors.fill: parent
                         radius: Kirigami.Units.cornerRadius
@@ -1539,7 +1546,7 @@ Item {
                         preferredRendererType: Shape.CurveRenderer
 
                         ShapePath {
-                            // Muon Dark: "buttons active", white on hover
+                            // Gallery Dark: "buttons active", white on hover
                             fillColor: settingsMouseArea.containsMouse ? "#ffffff" : "#e1e1e1"
                             strokeColor: "transparent"
                             strokeWidth: 0

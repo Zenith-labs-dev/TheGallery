@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -50,7 +51,7 @@ class QNetworkAccessManager;
  * Presets are only ever shown by the app: an added pack is copied into the app's data
  * folder (<data>/thegallery/presets), and whether a show uses one is remembered there too.
  * Nothing is written to the media folders and no folder icon is set or changed.
- * Packs made here are saved to ~/Haruna Presets.
+ * Packs made here are saved to ~/Gallery Presets.
  */
 class PresetStore : public QObject
 {

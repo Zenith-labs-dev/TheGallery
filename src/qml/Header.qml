@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -9,7 +10,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml
 
-import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 
 import org.kde.haruna
@@ -101,7 +101,6 @@ ToolBar {
             Layout.fillWidth: true
         }
     }
-
 
     states: [
         State {

@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -9,9 +10,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
+import QtQuick.Layouts
 
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
+import org.kde.kirigami.forms as KF
 
 import org.kde.haruna
 
@@ -227,8 +230,95 @@ Loader {
             Component {
                 id: aboutPage
 
-                Kirigami.AboutPage {
-                    aboutData: HarunaApp.aboutData()
+                Kirigami.ScrollablePage {
+                    id: about
+
+                    readonly property var aboutData: HarunaApp.aboutData()
+
+                    title: "About %1".arg(about.aboutData.displayName)
+
+                    ColumnLayout {
+                        spacing: 0
+
+                        Kirigami.AboutItem {
+                            aboutData: about.aboutData
+                            Layout.fillWidth: true
+                        }
+
+                        KF.Form {
+                            Layout.fillWidth: true
+
+                            // ---- credits: what The Gallery is based on and made with, and whose data it shows ----
+                            KF.FormGroup {
+                                title: "Based on and made with"
+
+                                Repeater {
+                                    model: about.aboutData.components
+                                    delegate: KF.FormEntry {
+                                        id: component
+
+                                        required property var modelData
+
+                                        contentItem: Label {
+                                            text: component.modelData.version !== "" ? "%1 %2".arg(component.modelData.name).arg(component.modelData.version)
+                                                                                     : component.modelData.name
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        subtitle: "%1 · %2".arg(component.modelData.description)
+                                                           .arg(component.modelData.licenses.name)
+                                    }
+                                }
+                            }
+
+                            KF.FormGroup {
+                                title: "Data and pictures"
+
+                                KF.FormEntry {
+                                    contentItem: ColumnLayout {
+                                        spacing: Kirigami.Units.smallSpacing
+
+                                        // TMDB's own logo, unchanged, and smaller than the app's own at the top
+                                        Image {
+                                            source: Qt.resolvedUrl("icons/tmdb-logo-short.svg")
+                                            sourceSize.width: 273 * 2
+                                            sourceSize.height: 36 * 2
+                                            fillMode: Image.PreserveAspectFit
+                                            Layout.preferredWidth: Kirigami.Units.gridUnit * 7
+                                            Layout.preferredHeight: Layout.preferredWidth * 35.52 / 273.42
+                                            Accessible.name: "TMDB"
+                                        }
+
+                                        Label {
+                                            text: "This product uses the TMDB API but is not endorsed or certified by TMDB."
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.WordWrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+                                    subtitle: "Movie details, cast and posters, when a TMDB key is set"
+                                }
+                                KF.FormSeparator {}
+                                KF.FormEntry {
+                                    contentItem: Label {
+                                        text: "Wikipedia, Wikidata and Wikimedia Commons"
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    subtitle: "Movie descriptions are from Wikipedia, by its contributors, under the Creative Commons Attribution-ShareAlike 4.0 licence (CC BY-SA 4.0). Facts and cast are from Wikidata (CC0); photos are from Wikimedia Commons, each under its own licence."
+                                }
+                                KF.FormSeparator {}
+                                KF.FormEntry {
+                                    contentItem: Label {
+                                        text: "TVmaze, AniList and Apple iTunes Search"
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    subtitle: "Show posters and season lists. TVmaze's data is under CC BY-SA 4.0."
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

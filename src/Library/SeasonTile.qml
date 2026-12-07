@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -129,7 +130,7 @@ Item {
                 height: at.height * iconImage.paintedHeight
             }
 
-            // own folder design, in Muon Dark greys, with the season's name on it
+            // own folder design, in Gallery Dark greys, with the season's name on it
             Item {
                 id: drawnFolder
 
@@ -145,7 +146,7 @@ Item {
                     transformOrigin: Item.TopLeft
                     preferredRendererType: Shape.CurveRenderer
 
-                    // back of the folder with its tab; Muon Dark "tab active background"
+                    // back of the folder with its tab; Gallery Dark "tab active background"
                     ShapePath {
                         fillColor: "#2d2d2d"
                         strokeColor: "transparent"
@@ -153,7 +154,7 @@ Item {
                         PathSvg { path: "M4 6 Q4 2 8 2 H34 Q37 2 39 5 L42 10 H92 Q96 10 96 14 V72 Q96 76 92 76 H8 Q4 76 4 72 Z" }
                     }
 
-                    // front of the folder; Muon Dark "menu highlight"
+                    // front of the folder; Gallery Dark "menu highlight"
                     ShapePath {
                         fillColor: "#3a3a3a"
                         strokeColor: "transparent"
@@ -232,7 +233,7 @@ Item {
         font.pointSize: Tuning.values.gridTitleSize
         text: root.name
         textFormat: Text.PlainText
-        // the season to continue with is marked in Muon's accent colour
+        // the season to continue with is marked in the accent colour
         color: root.current || root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
         font.bold: true
         horizontalAlignment: Text.AlignHCenter

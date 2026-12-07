@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -28,14 +29,6 @@ RowLayout {
     property alias chaptersPopupIsOpen: chaptersPopup.visible
     property bool showChapterMarkers: GeneralSettings.showChapterMarkers
                                       && m_mpv.chaptersModel.rowCount * 20 < width
-
-    function openChapterPopup(triggerItem: Item) {
-        const x = (chaptersPopup.width + triggerItem.width) * -0.5
-        const globalPoint = root.mapToGlobal(x, 0)
-        const localPoint = root.mapFromGlobal(Kirigami.Units.largeSpacing, 0)
-        chaptersPopup.x = globalPoint.x < 0 ? localPoint.x : x
-        chaptersPopup.open()
-    }
 
     spacing: Kirigami.Units.smallSpacing
 
@@ -91,7 +84,7 @@ RowLayout {
             id: progressBarBG
             scale: slider.mirrored ? -1 : 1
 
-            // Muon Dark: "seek bar" as the part not watched yet
+            // Gallery Dark: "seek bar" as the part not watched yet
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
@@ -99,7 +92,7 @@ RowLayout {
                 radius: height / 2
                 color: "#323232"
 
-                // the watched part, clearly brighter; Muon Dark: "buttons active"
+                // the watched part, clearly brighter; Gallery Dark: "buttons active"
                 Rectangle {
                     width: slider.position * parent.width
                     height: parent.height

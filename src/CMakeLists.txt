@@ -1,5 +1,6 @@
 #
 # SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+# SPDX-FileCopyrightText: 2026 Zenith Labs
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
@@ -117,7 +118,6 @@ qt_add_qml_module(haruna
         qml/Menus/FileMenu.qml
         qml/Menus/HelpMenu.qml
         qml/Menus/PlaybackMenu.qml
-        qml/Menus/SettingsMenu.qml
         qml/Menus/SubtitlesMenu.qml
         qml/Menus/VideoMenu.qml
         qml/Menus/ViewMenu.qml
@@ -125,7 +125,6 @@ qt_add_qml_module(haruna
         qml/Menus/Global/GlobalFileMenu.qml
         qml/Menus/Global/GlobalHelpMenu.qml
         qml/Menus/Global/GlobalPlaybackMenu.qml
-        qml/Menus/Global/GlobalSettingsMenu.qml
         qml/Menus/Global/GlobalSubtitlesMenu.qml
         qml/Menus/Global/GlobalVideoMenu.qml
         qml/Menus/Global/GlobalViewMenu.qml

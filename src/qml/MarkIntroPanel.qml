@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -65,7 +66,7 @@ Rectangle {
     width: layout.implicitWidth + Kirigami.Units.gridUnit * 2
     height: layout.implicitHeight + Kirigami.Units.gridUnit
     radius: Kirigami.Units.cornerRadius
-    // Muon Dark panel
+    // Gallery Dark panel
     color: Qt.alpha("#0f0f0f", 0.92)
     border.width: 1
     border.color: "#787878"

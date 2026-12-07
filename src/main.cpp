@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -21,6 +22,7 @@
 
 #include "application.h"
 #include "datamove.h"
+#include "foldernames.h"
 #include "generalsettings.h"
 #include "thumbnailimageprovider.h"
 
@@ -79,6 +81,8 @@ int main(int argc, char *argv[])
 
     KDSingleApplication kdsApp;
     if (kdsApp.isPrimaryInstance()) {
+        // (not by a second window of the app: the first one is using the folders)
+        FolderNames::renameOldFolders();
         QObject::connect(&kdsApp, &KDSingleApplication::messageReceived, &qApplication, [=](const QByteArray &message) {
             QString file;
             QString token;

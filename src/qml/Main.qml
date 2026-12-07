@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -294,6 +295,11 @@ ApplicationWindow {
 
     Component.onCompleted: {
         HarunaApp.setupEventFilter(appWindow)
+        // (the app's dark colours had another name once: who picked them keeps them)
+        if (GeneralSettings.colorScheme === "Muon Dark") {
+            GeneralSettings.colorScheme = "Gallery Dark"
+            GeneralSettings.save()
+        }
         HarunaApp.activateColorScheme(GeneralSettings.colorScheme)
 
         const hasCommandLineFile = HarunaApp.url(0).toString() !== ""
@@ -688,6 +694,7 @@ ApplicationWindow {
         m_footer: footerItem
         m_openUrlPopup: openUrlPopup
 
+        onOpenDonateWindow: libraryView.openDonate()
         onOpenFileDialog: {
             const item = fileDialogComponent.createObject(appWindow)
             const fileDialog = item as FileDialog

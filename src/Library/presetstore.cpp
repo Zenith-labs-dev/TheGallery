@@ -1,10 +1,13 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include "presetstore.h"
+
+#include "foldernames.h"
 
 #include "library.h"
 #include "posterstore.h"
@@ -153,9 +156,8 @@ QString PresetStore::exportFolder() const
     if (!other.isEmpty() && QDir::isAbsolutePath(other)) {
         return QDir::cleanPath(other);
     }
-    // (the folder from when the app was called Haruna is kept in use: nothing in it is moved)
-    const auto before = QDir::homePath() + u"/Haruna Presets"_s;
-    return QDir(before).exists() ? before : QDir::homePath() + u"/The Gallery Presets"_s;
+    // ~/Gallery Presets (or the folder of an older name while that one could not be renamed)
+    return FolderNames::presetsFolder();
 }
 
 int PresetStore::revision() const

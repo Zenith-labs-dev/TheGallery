@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2024 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -59,7 +60,7 @@ Item {
         position: ToolBar.Footer
         hoverEnabled: true
         background: Rectangle {
-            // Muon Dark: "bottom panel"; solid, as in Haruna's original footer
+            // Gallery Dark: "bottom panel"; solid, as in Haruna's original footer
             color: Qt.alpha("#0f0f0f", root.isFloating ? 0.8 : 1.0)
             radius: root.isFloating ? Kirigami.Units.cornerRadius : 0
         }
@@ -118,7 +119,7 @@ Item {
 
                 Label {
                     text: root.m_mpv.formattedPosition
-                    // Muon Dark: "bottom title"
+                    // Gallery Dark: "bottom title"
                     color: "#e1e1e1"
                     font.pointSize: 9
                     horizontalAlignment: Text.AlignRight
@@ -216,7 +217,7 @@ Item {
                         visible: root.episodeInfo !== null
                         text: root.episodeInfo ? root.episodeInfo.show : ""
                         textFormat: Text.PlainText
-                        // Muon Dark: "track artist"
+                        // Gallery Dark: "track artist"
                         color: "#ffffff"
                         font.bold: true
                         elide: Text.ElideRight
@@ -227,7 +228,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.episodeInfo ? root.episodeInfo.episode : root.m_mpv.mediaTitle
                         textFormat: Text.PlainText
-                        // Muon Dark: "extra info"
+                        // Gallery Dark: "extra info"
                         color: "#c8c8c8"
                         elide: Text.ElideRight
                         width: Math.min(implicitWidth,
@@ -259,7 +260,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: Kirigami.Units.cornerRadius
-                            // Muon Dark: "menu highlight" on hover, "seek bar" outline
+                            // Gallery Dark: "menu highlight" on hover, "seek bar" outline
                             color: speedMouseArea.containsMouse || speedPopup.visible ? "#282828" : "transparent"
                             border.width: 1
                             border.color: "#505050"
@@ -301,7 +302,7 @@ Item {
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
                             focus: false
 
-                            // Muon Dark: "menu background"
+                            // Gallery Dark: "menu background"
                             background: Rectangle {
                                 color: "#0f0f0f"
                                 radius: Kirigami.Units.cornerRadius
@@ -324,7 +325,7 @@ Item {
                                         width: Kirigami.Units.gridUnit * 5
                                         height: speedItemLabel.implicitHeight + Kirigami.Units.smallSpacing * 2
                                         radius: Kirigami.Units.cornerRadius
-                                        // Muon Dark: "menu highlight"
+                                        // Gallery Dark: "menu highlight"
                                         color: speedItemMouseArea.containsMouse ? "#282828" : "transparent"
 
                                         // the tick of the current speed
@@ -342,7 +343,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             x: Kirigami.Units.gridUnit * 1.6
                                             text: speedButton.label(speedItem.modelData)
-                                            // Muon Dark: "menu text"
+                                            // Gallery Dark: "menu text"
                                             color: speedItem.current || speedItemMouseArea.containsMouse ? "#ffffff" : "#e6e6e6"
                                             font.bold: speedItem.current
                                         }

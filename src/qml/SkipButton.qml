@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -126,7 +127,7 @@ Button {
         verticalAlignment: Text.AlignVCenter
     }
 
-    // Muon Dark panel with a light outline, so it reads on any picture
+    // Gallery Dark panel with a light outline, so it reads on any picture
     background: Rectangle {
         color: Qt.alpha("#0f0f0f", root.down ? 1.0 : 0.85)
         radius: Kirigami.Units.cornerRadius

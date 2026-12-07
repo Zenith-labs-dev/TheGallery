@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -32,7 +33,6 @@ public:
     // read again first, so that what another window of the app (or an older one that is
     // still open) saved in the meantime is kept: only the keys given here change.
     Q_INVOKABLE QVariantMap saveValues(const QVariantMap &values) const;
-    Q_INVOKABLE QVariantMap removeValues(const QStringList &keys) const;
 
 Q_SIGNALS:
     // the file was changed, by this or by another window of the app

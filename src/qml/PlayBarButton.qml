@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -20,7 +21,7 @@ Item {
     property string toolTipText: ""
     property int iconSize: 20
 
-    // Muon Dark: "buttons active", "buttons over" and "buttons off"
+    // Gallery Dark: "buttons active", "buttons over" and "buttons off"
     readonly property color iconColor: !root.enabled ? "#373737" : mouseArea.containsMouse ? "#ffffff" : "#e1e1e1"
 
     readonly property var filledPaths: ({
@@ -44,7 +45,7 @@ Item {
     implicitWidth: iconSize + Kirigami.Units.largeSpacing * 2
     implicitHeight: iconSize + Kirigami.Units.largeSpacing * 2
 
-    // Muon Dark: "menu highlight"
+    // Gallery Dark: "menu highlight"
     Rectangle {
         anchors.fill: parent
         radius: Kirigami.Units.cornerRadius

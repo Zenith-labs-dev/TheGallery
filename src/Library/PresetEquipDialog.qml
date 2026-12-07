@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -178,7 +179,7 @@ Dialog {
             TextField {
                 id: sourceField
 
-                placeholderText: "The folder that holds the episode files, e.g. /home/you/Downloads/Bleach"
+                placeholderText: "The folder that holds the episode files, e.g. ~/Videos/Bleach"
                 Layout.fillWidth: true
                 onTextEdited: root.plan = null
                 onAccepted: root.check()

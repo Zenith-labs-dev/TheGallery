@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -32,16 +33,6 @@ QVariantMap TuningStore::saveValues(const QVariantMap &values) const
     auto all = loadOverrides();
     for (auto it = values.begin(); it != values.end(); ++it) {
         all.insert(it.key(), it.value());
-    }
-    saveOverrides(all);
-    return all;
-}
-
-QVariantMap TuningStore::removeValues(const QStringList &keys) const
-{
-    auto all = loadOverrides();
-    for (const auto &key : keys) {
-        all.remove(key);
     }
     saveOverrides(all);
     return all;

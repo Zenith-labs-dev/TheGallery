@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -8,8 +9,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-
-import org.kde.kirigami as Kirigami
 
 // How many tiles per row a grid has ("Shows per row", "Episodes per row"): its name and a
 // small ruler slider with the number under it, right = more per row (smaller tiles).
@@ -28,7 +27,7 @@ Row {
     // another number was picked: with the slider, its buttons or the wheel
     signal chosen(int count)
 
-    // as in Muon: the name, then the − ring
+    // the name, then the − ring
     spacing: 10
 
     Label {

@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -85,11 +86,6 @@ void IntroStore::setPlaybackActive(bool active)
     startNext();
 }
 
-int IntroStore::pendingCount() const
-{
-    return m_jobs.size() + (m_process != nullptr ? 1 : 0);
-}
-
 QVariantMap IntroStore::rangesFor(const QString &path) const
 {
     return m_ranges.value(path);
@@ -168,7 +164,6 @@ void IntroStore::queueMovie(const QString &path)
         }
     }
     m_jobs.append(Job{key, {path}, false, true});
-    Q_EMIT pendingCountChanged();
     startNext();
 }
 
@@ -217,7 +212,6 @@ void IntroStore::queueSeason(const QStringList &episodes, const QString &seasonN
     } else {
         m_jobs.append(job);
     }
-    Q_EMIT pendingCountChanged();
     startNext();
 }
 
@@ -285,7 +279,6 @@ void IntroStore::requeueMarkedSeason(const QString &key, const QStringList &epis
     }
     if (episodes.size() >= 2) {
         m_jobs.prepend(Job{key, episodes, true});
-        Q_EMIT pendingCountChanged();
         startNext();
     }
 }
@@ -349,7 +342,6 @@ void IntroStore::startNext()
             // not tried again in this run of the app
             m_covered.insert(finished.key, finished.episodes);
         }
-        Q_EMIT pendingCountChanged();
         startNext();
     });
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -357,7 +349,6 @@ void IntroStore::startNext()
             m_covered.insert(m_running.key, m_running.episodes);
             m_process->deleteLater();
             m_process = nullptr;
-            Q_EMIT pendingCountChanged();
             startNext();
         }
     });

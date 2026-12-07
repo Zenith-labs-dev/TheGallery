@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -18,7 +19,7 @@ Item {
     required property int number
     required property EpisodeThumbnails thumbnails
 
-    // the episode to continue with: it keeps a highlight (Muon's accent colour)
+    // the episode to continue with: it keeps a highlight (the accent colour)
     property bool current: false
     // the episode that is playing on the TV right now
     property bool playing: false
@@ -92,7 +93,7 @@ Item {
             // faint dark track
             color: Qt.rgba(0, 0, 0, 0.6)
 
-            // Muon Dark's accent; a just started episode still shows a sliver
+            // Gallery Dark's accent; a just started episode still shows a sliver
             Rectangle {
                 width: Math.max(parent.height, Math.round(parent.width * root.progress))
                 height: parent.height

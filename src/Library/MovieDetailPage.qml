@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 Haruna contributors
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -265,6 +266,38 @@ Item {
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                     Layout.topMargin: Kirigami.Units.smallSpacing
+                }
+
+                // Text from Wikipedia is under CC BY-SA: it names its source and links to the
+                // movie's article. Only for a description that came from there.
+                Label {
+                    id: wikipediaLink
+
+                    readonly property string page: root.info.page ?? ""
+
+                    visible: root.description !== "" && root.info.source === "Wikipedia" && page.startsWith("https://")
+                    text: "from Wikipedia"
+                    textFormat: Text.PlainText
+                    color: "#e2e4e5"
+                    opacity: wikipediaHover.hovered ? 0.85 : 0.45
+                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 0.9
+                    font.underline: wikipediaHover.hovered
+                    Accessible.role: Accessible.Link
+                    Accessible.name: "From Wikipedia: open this movie's article in the web browser"
+
+                    HoverHandler {
+                        id: wikipediaHover
+
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    TapHandler {
+                        onTapped: root.openLink(wikipediaLink.page)
+                    }
+
+                    ToolTip.text: "Open this movie's Wikipedia article in the web browser"
+                    ToolTip.visible: wikipediaHover.hovered
+                    ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
                 RowLayout {

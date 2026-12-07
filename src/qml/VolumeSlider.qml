@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2023 George Florea Bănuș <georgefb899@gmail.com>
+ * SPDX-FileCopyrightText: 2026 Zenith Labs
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -44,7 +45,7 @@ Slider {
     background: Item {
         scale: root.mirrored ? -1 : 1
 
-        // Muon Dark: "seek bar" as the empty track
+        // Gallery Dark: "seek bar" as the empty track
         Rectangle {
             id: track
 
@@ -54,7 +55,7 @@ Slider {
             radius: height / 2
             color: "#323232"
 
-            // up to 100%: Muon Dark "buttons active"
+            // up to 100%: Gallery Dark "buttons active"
             Rectangle {
                 width: Math.min(root.position, root.normalPosition) * parent.width
                 height: parent.height
@@ -62,7 +63,7 @@ Slider {
                 color: "#e1e1e1"
             }
 
-            // the boost above 100%: Muon Dark "album line"
+            // the boost above 100%: Gallery Dark "album line"
             Rectangle {
                 x: root.normalPosition * parent.width
                 width: Math.max(0, root.position - root.normalPosition) * parent.width

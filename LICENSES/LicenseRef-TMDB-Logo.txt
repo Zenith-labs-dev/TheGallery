@@ -1,0 +1,8 @@
+The TMDB logo is a trademark of TMDB (The Movie Database). It is not covered by this project's
+GPL licence.
+
+src/Settings/icons/tmdb-logo-short.svg is TMDB's own "Alt short (blue)" logo, taken unchanged
+from https://www.themoviedb.org/about/logos-attribution. TMDB's API terms require an application
+that uses its data to show this logo, less prominently than the application's own, together with
+the notice "This product uses the TMDB API but is not endorsed or certified by TMDB." The logo
+must not be altered, recoloured, stretched, flipped or rotated.
