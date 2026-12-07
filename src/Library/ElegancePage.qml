@@ -426,7 +426,7 @@ ScrollView {
                                             id: exportHover
                                         }
 
-                                        ToolTip.text: tile.example ? "This is only an example" : "Save this preset to Documents/Preset Exports"
+                                        ToolTip.text: tile.example ? "This is only an example" : (PresetStore.shareFolderShown !== "" ? "Save this preset to %1".arg(PresetStore.shareFolderShown) : "Save this preset as a .zip to share")
                                         ToolTip.visible: exportHover.hovered
                                         ToolTip.delay: 500
                                     }
@@ -489,6 +489,11 @@ ScrollView {
         MenuItem {
             text: "Export preset"
             onTriggered: root.exportPack(tileMenu.pack.id)
+        }
+
+        MenuItem {
+            text: "Change export folder…"
+            onTriggered: root.askExportFolder("", "")
         }
 
         MenuSeparator {}
@@ -578,12 +583,35 @@ ScrollView {
         }
     }
 
-    // ---- "Export preset": a .zip to send to someone, saved to Documents/Preset Exports ----
-    function exportPack(packId: string) : void {
-        const result = PresetStore.shareTo(packId)
-        if (result.ok) {
-            savedDialog.file = result.file
+    // ---- "Export preset": a .zip to send to someone, saved to a folder the user chose once ----
+    // the preset that is exported as soon as the folder is chosen, "" when only the folder is changed
+    property string exportWaiting: ""
+
+    function exportPack(packId: string, replace = false) : void {
+        const state = PresetStore.shareFolderState()
+        if (!state.usable) {
+            root.askExportFolder(packId, state.reason)
+            return
+        }
+        // one that is in the export folder already is not saved again: the window says so
+        const there = replace ? {state: "none"} : PresetStore.shareState(packId)
+        if (there.state === "same" || there.state === "changed" || there.state === "folder") {
+            savedDialog.packId = packId
+            savedDialog.mode = there.state
+            savedDialog.file = there.file
+            savedDialog.opens = there.opens
             savedDialog.open()
+            return
+        }
+        const result = PresetStore.shareTo(packId, replace)
+        if (result.ok) {
+            savedDialog.packId = packId
+            savedDialog.mode = "saved"
+            savedDialog.file = result.file
+            savedDialog.opens = result.opens
+            savedDialog.open()
+        } else if (result.ask === true) {
+            root.askExportFolder(packId, "")
         } else {
             errorDialog.title = "The preset was not exported"
             errorDialog.text = result.error
@@ -591,21 +619,51 @@ ScrollView {
         }
     }
 
-    Dialog {
-        id: savedDialog
+    function askExportFolder(packId: string, reason: string) : void {
+        root.exportWaiting = packId
+        exportFolderAsk.reason = reason
+        exportFolderAsk.open()
+    }
 
-        property string file: ""
+    function exportFolderPicked(folder: url) : void {
+        const waiting = root.exportWaiting
+        root.exportWaiting = ""
+        const result = PresetStore.setShareFolder(folder)
+        if (!result.ok) {
+            errorDialog.title = "The export folder was not changed"
+            errorDialog.text = result.error
+            errorDialog.open()
+            return
+        }
+        if (waiting !== "") {
+            root.exportPack(waiting)
+        } else {
+            errorDialog.title = "Export folder changed"
+            errorDialog.text = "Presets are now exported to %1".arg(result.shown)
+            errorDialog.open()
+        }
+    }
+
+    // said before the system's folder window opens: what is asked, and why (again)
+    Dialog {
+        id: exportFolderAsk
+
+        // why a folder chosen before can't be used, "" otherwise
+        property string reason: ""
 
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 30)
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 28)
         modal: true
-        title: "Preset exported"
+        title: "Export folder"
 
         contentItem: Label {
-            text: "Saved to %1".arg(savedDialog.file)
+            text: (exportFolderAsk.reason !== "" ? exportFolderAsk.reason + "\n\n" : "")
+                  + "Choose where exported presets are saved. A good place is a new folder called \"Preset Exports\" in Documents: you can make it in the folder window."
+                  + (exportFolderAsk.reason === "" && PresetStore.shareFolderShown !== ""
+                     ? "\n\nNow: %1".arg(PresetStore.shareFolderShown) : "")
             textFormat: Text.PlainText
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.Wrap
         }
 
         footer: RowLayout {
@@ -616,10 +674,169 @@ ScrollView {
             }
 
             Button {
+                text: "Choose folder…"
+                icon.name: "folder-open"
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: {
+                    exportFolderAsk.close()
+                    exportFolderDialog.open()
+                }
+            }
+
+            Button {
+                text: "Cancel"
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: {
+                    root.exportWaiting = ""
+                    exportFolderAsk.close()
+                }
+            }
+        }
+    }
+
+    FolderDialog {
+        id: exportFolderDialog
+
+        title: "Choose where exported presets are saved"
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        // (as for "Import preset…": the dev build is not an installed app, so the app's own window there)
+        options: PresetStore.systemPickerGivesFiles ? 0 : FolderDialog.DontUseNativeDialog
+        onAccepted: root.exportFolderPicked(exportFolderDialog.selectedFolder)
+        onRejected: root.exportWaiting = ""
+    }
+
+    // What an export came to. mode "saved": it was saved just now. "same": it is in the
+    // export folder already, nothing was saved. "changed": one of that name is there, but the
+    // preset is not what it was then; "Export" puts this one in its place, after asking.
+    // "folder": the .zip is gone but the folder it was unpacked into is there; the same.
+    Dialog {
+        id: savedDialog
+
+        property string packId: ""
+        property string mode: "saved"
+        property string file: ""
+        // the same file by the path the app reaches it by
+        property string opens: ""
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 30)
+        modal: true
+        // (no big title: what happened is said as a line of the message itself)
+        title: ""
+        topPadding: Kirigami.Units.largeSpacing
+        readonly property string heading: mode === "saved" ? "Preset exported" : (mode === "same" ? "Already exported" : (mode === "changed" ? "Preset changed" : "Export again"))
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Layout.fillWidth: true
+
+                // a green tick when something was saved, a grey "i" in a ring when nothing was
+                Kirigami.Icon {
+                    visible: savedDialog.mode === "saved"
+                    source: "checkmark"
+                    isMask: true
+                    color: "#4caf6a"
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: Kirigami.Units.iconSizes.small
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                Rectangle {
+                    visible: savedDialog.mode !== "saved"
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: Kirigami.Units.iconSizes.small
+                    radius: width / 2
+                    color: "transparent"
+                    border.width: 1
+                    border.color: "#9a9a9a"
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Label {
+                        anchors.centerIn: parent
+                        text: "i"
+                        color: "#9a9a9a"
+                        font.pixelSize: Math.round(parent.height * 0.72)
+                        font.bold: true
+                    }
+                }
+
+                Label {
+                    text: savedDialog.heading
+                    textFormat: Text.PlainText
+                    font.weight: Font.Medium
+                    Layout.fillWidth: true
+                }
+
+                // (the cross the big title had at its right)
+                ToolButton {
+                    icon.name: "window-close-symbolic"
+                    flat: true
+                    implicitWidth: Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing
+                    implicitHeight: implicitWidth
+                    onClicked: savedDialog.close()
+                }
+            }
+
+            Label {
+                text: savedDialog.mode === "saved" ? "Saved to %1".arg(savedDialog.file)
+                    : savedDialog.mode === "same" ? "Already exported to %1".arg(savedDialog.file)
+                    : savedDialog.mode === "changed" ? "This preset has changed since it was exported to %1".arg(savedDialog.file)
+                    : "The exported .zip is gone, but its folder is still there: %1".arg(savedDialog.file)
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Layout.fillWidth: true
+            }
+        }
+
+        footer: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Button {
+                id: exportAgainButton
+
+                visible: savedDialog.mode !== "saved"
+                text: "Export"
+                enabled: savedDialog.mode === "changed" || savedDialog.mode === "folder"
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: {
+                    savedDialog.close()
+                    replaceDialog.packId = savedDialog.packId
+                    replaceDialog.file = savedDialog.file
+                    replaceDialog.open()
+                }
+
+                // (a disabled button takes no hover of its own)
+                HoverHandler {
+                    id: exportAgainHover
+                }
+                ToolTip.text: "Already exported"
+                ToolTip.visible: exportAgainHover.hovered && !exportAgainButton.enabled
+                ToolTip.delay: 300
+            }
+
+            Button {
+                visible: savedDialog.mode !== "saved"
+                text: "Show in folder"
+                icon.name: "folder-open"
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: PresetStore.showInFolder(savedDialog.file, savedDialog.opens)
+            }
+
+            Button {
+                visible: savedDialog.mode === "saved"
                 text: "Open folder"
                 icon.name: "folder-open"
                 Layout.bottomMargin: Kirigami.Units.largeSpacing
-                onClicked: PresetStore.openFolderOf(savedDialog.file)
+                onClicked: PresetStore.openFolderOf(savedDialog.opens)
             }
 
             Button {
@@ -627,6 +844,57 @@ ScrollView {
                 Layout.rightMargin: Kirigami.Units.largeSpacing
                 Layout.bottomMargin: Kirigami.Units.largeSpacing
                 onClicked: savedDialog.close()
+            }
+        }
+    }
+
+    Dialog {
+        id: replaceDialog
+
+        property string packId: ""
+        property string file: ""
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 28)
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        title: "Replace the old export?"
+
+        onOpened: replaceCancelButton.forceActiveFocus()
+
+        contentItem: Label {
+            text: "The old export (%1, as a .zip and as a folder) is deleted for good, and this preset is saved in its place.".arg(replaceDialog.file.split("/").pop().replace(/\.zip$/, ""))
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+
+        footer: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Button {
+                id: replaceCancelButton
+
+                text: "Cancel"
+                focus: true
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: replaceDialog.close()
+                Keys.onReturnPressed: replaceDialog.close()
+                Keys.onEnterPressed: replaceDialog.close()
+            }
+
+            Button {
+                text: "Replace"
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                onClicked: {
+                    replaceDialog.close()
+                    root.exportPack(replaceDialog.packId, true)
+                }
             }
         }
     }

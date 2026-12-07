@@ -1484,50 +1484,123 @@ QString PresetStore::shareName(const QString &packId) const
     return base + u" preset.zip"_s;
 }
 
-QVariantMap PresetStore::shareTo(const QString &packId)
+namespace
 {
-    const auto fail = [](const QString &error) {
-        return QVariantMap{{u"ok"_s, false}, {u"error"_s, error}};
-    };
-    // "Preset Exports" in the system's Documents folder, whatever that one is called
-    const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    if (documents.isEmpty() || !QFileInfo(documents).isAbsolute()) {
-        return fail(u"The Documents folder could not be found, so the preset was not exported."_s);
+// where the chosen export folder is remembered: its path, in the app's own data
+QString shareFolderFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/thegallery/presets/export-folder"_s;
+}
+
+QString shareFolder()
+{
+    QFile file(shareFolderFile());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
     }
-    const QDir folder(QDir::cleanPath(documents + u"/Preset Exports"_s));
-    // never into the library: not into a library folder, and not onto its drive
+    const auto path = QString::fromUtf8(file.readAll()).trimmed();
+    return QFileInfo(path).isAbsolute() ? QDir::cleanPath(path) : QString{};
+}
+
+QString shownShareFolder(const QString &folder)
+{
+    const auto host = hostPathOf(folder);
+    return host.isEmpty() ? folder : host;
+}
+
+// Why nothing is saved to a folder: it is in a library folder or on a library's drive. Empty
+// if it is neither. folder: where it really is.
+QString inLibrary(const QString &folder)
+{
     const auto inside = [](const QString &path, const QString &parent) {
         return !parent.isEmpty() && (path == parent || path.startsWith(parent.endsWith(u'/') ? parent : parent + u'/'));
     };
-    const auto folderPath = folder.absolutePath();
     const auto libraryFolders = Libraries::instance()->currentFolders();
     for (const auto &libraryFolder : libraryFolders) {
         const auto libraryPath = QDir::cleanPath(libraryFolder.path);
         const auto drive = QStorageInfo(libraryPath).rootPath();
-        const bool onItsDrive = QStorageInfo(libraryPath).isValid() && drive != QStorageInfo(QDir::homePath()).rootPath() && inside(folderPath, drive);
-        if (inside(folderPath, libraryPath) || onItsDrive) {
-            return fail(u"%1 is in your library or on its drive, and nothing is saved there. The preset was not exported."_s.arg(folderPath));
+        const bool onItsDrive = QStorageInfo(libraryPath).isValid() && drive != QStorageInfo(QDir::homePath()).rootPath() && inside(folder, drive);
+        if (inside(folder, libraryPath) || onItsDrive) {
+            return u"%1 is in your library or on its drive, and nothing is saved there."_s.arg(folder);
         }
     }
-    if (!QDir().mkpath(folderPath)) {
-        return fail(u"The folder %1 could not be made."_s.arg(folderPath));
+    return {};
+}
+
+// a folder that is there and that the app may write to (a read-only part of the sandbox says no)
+bool canWriteInto(const QString &folder)
+{
+    const QFileInfo info(folder);
+    return info.isDir() && info.isWritable();
+}
+}
+
+QString PresetStore::shareFolderShown() const
+{
+    const auto folder = shareFolder();
+    return folder.isEmpty() ? QString{} : shownShareFolder(folder);
+}
+
+QVariantMap PresetStore::shareFolderState() const
+{
+    const auto folder = shareFolder();
+    if (folder.isEmpty()) {
+        return QVariantMap{{u"usable"_s, false}, {u"shown"_s, QString{}}, {u"reason"_s, QString{}}};
     }
+    const auto shown = shownShareFolder(folder);
+    QString reason;
+    if (!QFileInfo(folder).isDir()) {
+        reason = u"The export folder %1 is not there any more."_s.arg(shown);
+    } else if (!inLibrary(shown).isEmpty()) {
+        reason = inLibrary(shown);
+    } else if (!canWriteInto(folder)) {
+        reason = u"The Gallery can't write to the export folder %1 any more."_s.arg(shown);
+    }
+    return QVariantMap{{u"usable"_s, reason.isEmpty()}, {u"shown"_s, shown}, {u"reason"_s, reason}};
+}
+
+QVariantMap PresetStore::setShareFolder(const QUrl &folderUrl)
+{
+    const auto fail = [](const QString &error) {
+        return QVariantMap{{u"ok"_s, false}, {u"error"_s, error}};
+    };
+    const auto folder = QDir::cleanPath(folderUrl.toLocalFile());
+    if (!folderUrl.isLocalFile() || !QFileInfo(folder).isAbsolute() || !QFileInfo(folder).isDir()) {
+        return fail(u"The folder window did not hand over a folder, so the export folder was not changed."_s);
+    }
+    const auto shown = shownShareFolder(folder);
+    const auto libraryProblem = inLibrary(shown);
+    if (!libraryProblem.isEmpty()) {
+        return fail(libraryProblem + u" Choose a folder somewhere else."_s);
+    }
+    if (!canWriteInto(folder)) {
+        return fail(u"The Gallery can't write to %1. Choose another folder."_s.arg(shown));
+    }
+    QDir().mkpath(QFileInfo(shareFolderFile()).absolutePath());
+    QSaveFile file(shareFolderFile());
+    if (!file.open(QIODevice::WriteOnly) || file.write(folder.toUtf8()) < 0 || !file.commit()) {
+        return fail(u"The export folder could not be remembered."_s);
+    }
+    Q_EMIT shareFolderChanged();
+    return QVariantMap{{u"ok"_s, true}, {u"shown"_s, shown}};
+}
+
+bool PresetStore::shareData(const QString &packId, QByteArray &zipData, QByteArray &infoData, Pack &pack, QString &error)
+{
     // its .zip in the presets folder is what is shared
     const auto zipPath = folderFiles().value(packId);
     QFile source(zipPath);
     if (zipPath.isEmpty() || !source.open(QIODevice::ReadOnly)) {
-        return fail(u"This preset's .zip is not in the Presets folder any more, so there is nothing to export."_s);
+        error = u"This preset's .zip is not in the Presets folder any more, so there is nothing to export."_s;
+        return false;
     }
     const auto original = source.readAll();
     source.close();
-    Pack pack;
-    QString error;
     if (!readPack(original, pack, error)) {
-        return fail(error);
+        return false;
     }
     // Packed anew: the info file and the pictures it names (readPack took only those, and
     // only pictures), nothing else the file may hold.
-    QByteArray infoData;
     {
         QBuffer in;
         in.setData(original);
@@ -1540,21 +1613,24 @@ QVariantMap PresetStore::shareTo(const QString &packId)
         }
     }
     if (infoData.isEmpty()) {
-        return fail(u"The preset's info could not be read."_s);
+        error = u"The preset's info could not be read."_s;
+        return false;
     }
     // (a preset's info holds names and numbers only; one that names a place on this computer is not sent out)
     const auto infoText = QString::fromUtf8(infoData);
     const QStringList places{QDir::homePath(), u"/home/"_s, u"/media/"_s, u"/run/media/"_s, u"file://"_s};
     for (const auto &place : places) {
         if (!place.isEmpty() && infoText.contains(place)) {
-            return fail(u"This preset's info names a folder on this computer, so it was not exported."_s);
+            error = u"This preset's info names a folder on this computer, so it was not exported."_s;
+            return false;
         }
     }
     QBuffer out;
     {
         KZip zip(&out);
         if (!zip.open(QIODevice::WriteOnly)) {
-            return fail(u"The .zip could not be made."_s);
+            error = u"The .zip could not be made."_s;
+            return false;
         }
         bool written = zip.writeFile(u"preset.json"_s, infoData);
         auto names = pack.data.keys();
@@ -1563,50 +1639,171 @@ QVariantMap PresetStore::shareTo(const QString &packId)
             written = written && zip.writeFile(name, pack.data.value(name));
         }
         if (!zip.close() || !written) {
-            return fail(u"The .zip could not be made."_s);
+            error = u"The .zip could not be made."_s;
+            return false;
         }
     }
     // what was made is a preset the app takes
     Pack check;
     if (!readPack(out.data(), check, error)) {
-        return fail(u"The .zip could not be made."_s);
+        error = u"The .zip could not be made."_s;
+        return false;
     }
-    // under a name that is free ("… preset (2).zip"): a file that is there is never written over
+    zipData = out.data();
+    return true;
+}
+
+QVariantMap PresetStore::shareState(const QString &packId)
+{
+    if (!shareFolderState().value(u"usable"_s).toBool()) {
+        return QVariantMap{{u"state"_s, u"ask"_s}};
+    }
+    const QDir folder(shareFolder());
+    const auto base = shareName(packId);
+    const QString zipPath = folder.absoluteFilePath(base);
+    const QString shownPath = shownShareFolder(folder.absolutePath()) + u'/' + base;
+    QFile exported(zipPath);
+    if (!QFileInfo(zipPath).isFile() || !exported.open(QIODevice::ReadOnly)) {
+        // (the .zip is gone but the folder it was unpacked into is there: a new export takes that name)
+        if (QFileInfo(zipPath.chopped(4)).isDir()) {
+            return QVariantMap{{u"state"_s, u"folder"_s}, {u"file"_s, shownPath.chopped(4)}, {u"opens"_s, zipPath.chopped(4)}};
+        }
+        return QVariantMap{{u"state"_s, u"none"_s}};
+    }
+    const auto exportedData = exported.readAll();
+    exported.close();
+    // the same when it holds what an export would write now: the same info, the same pictures
+    QByteArray zipData;
+    QByteArray infoData;
+    Pack pack;
+    QString error;
+    bool same = shareData(packId, zipData, infoData, pack, error);
+    Pack there;
+    same = same && readPack(exportedData, there, error) && there.data == pack.data;
+    if (same) {
+        QBuffer in;
+        in.setData(exportedData);
+        KZip zip(&in);
+        const auto *entry = zip.open(QIODevice::ReadOnly) ? zip.directory()->entry(u"preset.json"_s) : nullptr;
+        same = entry && entry->isFile() && static_cast<const KArchiveFile *>(entry)->data() == infoData;
+    }
+    return QVariantMap{{u"state"_s, same ? u"same"_s : u"changed"_s}, {u"file"_s, shownPath}, {u"opens"_s, zipPath}};
+}
+
+bool PresetStore::showInFolder(const QString &file, const QString &opens) const
+{
+    // the file manager is asked to show the file, by where it really is
+    if (QFileInfo(file).isAbsolute()) {
+        auto message = QDBusMessage::createMethodCall(u"org.freedesktop.FileManager1"_s, u"/org/freedesktop/FileManager1"_s,
+                                                      u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
+        message << QStringList{QUrl::fromLocalFile(file).toString()} << QString{};
+        const auto reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 5000);
+        if (reply.type() == QDBusMessage::ReplyMessage) {
+            return true;
+        }
+    }
+    return openFolderOf(opens);
+}
+
+QVariantMap PresetStore::shareTo(const QString &packId, bool replace)
+{
+    const auto fail = [](const QString &error) {
+        return QVariantMap{{u"ok"_s, false}, {u"error"_s, error}};
+    };
+    // the folder the user chose; without one that can be used the user is asked first
+    if (!shareFolderState().value(u"usable"_s).toBool()) {
+        return QVariantMap{{u"ok"_s, false}, {u"ask"_s, true}};
+    }
+    const QDir folder(shareFolder());
+    const auto folderPath = folder.absolutePath();
+    // (as the user knows it: where the folder really is, if the app reaches it by another path)
+    const auto shownFolder = shownShareFolder(folderPath);
+    const auto shown = [&folderPath, &shownFolder](const QString &path) -> QString {
+        return shownFolder + path.mid(folderPath.size());
+    };
+    // never into the library: not into a library folder, and not onto its drive
+    const auto libraryProblem = inLibrary(shownFolder);
+    if (!libraryProblem.isEmpty()) {
+        return fail(libraryProblem);
+    }
+    QByteArray zipData;
+    QByteArray infoData;
+    Pack pack;
+    QString error;
+    if (!shareData(packId, zipData, infoData, pack, error)) {
+        return fail(error);
+    }
     auto base = shareName(packId);
     base.chop(4);
     QFile file;
     QString shownPath;
-    for (int attempt = 1; attempt < 1000; ++attempt) {
-        shownPath = folder.absoluteFilePath(attempt == 1 ? base + u".zip"_s : u"%1 (%2).zip"_s.arg(base).arg(attempt));
-        // (the same number for the .zip and the folder it is unpacked into: both names free)
-        if (QFileInfo::exists(shownPath) || QFileInfo::exists(shownPath.chopped(4))) {
-            continue;
+    // In place of the export that is there: written whole under another name first, then
+    // the old .zip and the folder it was unpacked into go (those two, nothing else), then
+    // it gets its name.
+    const auto ownZip = folder.absoluteFilePath(base + u".zip"_s);
+    if (replace && (QFileInfo::exists(ownZip) || QFileInfo::exists(ownZip.chopped(4)))) {
+        const QString ownFolder = ownZip.chopped(4);
+        const QFileInfo oldZip(ownZip);
+        const QFileInfo oldFolder(ownFolder);
+        if ((oldZip.exists() && (!oldZip.isFile() || oldZip.isSymLink())) || (oldFolder.exists() && (!oldFolder.isDir() || oldFolder.isSymLink()))) {
+            return fail(u"The old export in %1 is not a plain file and folder, so it was not replaced."_s.arg(shownFolder));
         }
-        file.setFileName(shownPath);
-        // (NewOnly: not even a file that appeared in this very moment is written over)
-        if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-            break;
+        const QString newPath = ownZip + u".new"_s;
+        QFile newFile(newPath);
+        if (!newFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            return fail(u"Could not save to %1: %2"_s.arg(shown(ownZip), newFile.errorString()));
         }
-        if (!QFileInfo::exists(shownPath)) {
-            return fail(u"Could not save to %1: %2"_s.arg(shownPath, file.errorString()));
+        const bool whole = newFile.write(zipData) == zipData.size() && newFile.flush();
+        const auto newProblem = newFile.errorString();
+        newFile.close();
+        if (!whole || QFileInfo(newPath).size() != zipData.size()) {
+            newFile.remove();
+            return fail(u"Could not save to %1: %2. The old export is still there."_s.arg(shown(ownZip), newProblem));
         }
+        if ((oldFolder.exists() && !QDir(ownFolder).removeRecursively()) || (oldZip.exists() && !QFile::remove(ownZip))) {
+            newFile.remove();
+            return fail(u"The old export in %1 could not be removed, so it was not replaced."_s.arg(shownFolder));
+        }
+        if (!QFile::rename(newPath, ownZip)) {
+            return fail(u"The new export was saved as %1 but could not be given its name."_s.arg(shown(newPath)));
+        }
+        shownPath = ownZip;
     }
-    if (!file.isOpen()) {
-        return fail(u"No free name was found in %1."_s.arg(folderPath));
+    // (otherwise under a name that is free, "… preset (2).zip": nothing is written over)
+    if (shownPath.isEmpty()) {
+        for (int attempt = 1; attempt < 1000; ++attempt) {
+            const QString candidate = folder.absoluteFilePath(attempt == 1 ? base + u".zip"_s : u"%1 (%2).zip"_s.arg(base).arg(attempt));
+            // (the same number for the .zip and the folder it is unpacked into: both names free)
+            if (QFileInfo::exists(candidate) || QFileInfo::exists(candidate.chopped(4))) {
+                continue;
+            }
+            file.setFileName(candidate);
+            // (NewOnly: not even a file that appeared in this very moment is written over)
+            if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+                shownPath = candidate;
+                break;
+            }
+            if (!QFileInfo::exists(candidate)) {
+                return fail(u"Could not save to %1: %2"_s.arg(shown(candidate), file.errorString()));
+            }
+        }
+        if (!file.isOpen()) {
+            return fail(u"No free name was found in %1."_s.arg(shownFolder));
+        }
+        const bool complete = file.write(zipData) == zipData.size() && file.flush();
+        const auto problem = file.errorString();
+        file.close();
+        if (!complete) {
+            // (the half-written file of this very export is not left behind)
+            file.remove();
+            return fail(u"Could not save to %1: %2"_s.arg(shown(shownPath), problem));
+        }
     }
     const auto writePath = shownPath;
-    const bool complete = file.write(out.data()) == out.data().size() && file.flush();
-    const auto problem = file.errorString();
-    file.close();
-    if (!complete) {
-        // (the half-written file of this very export is not left behind)
-        file.remove();
-        return fail(u"Could not save to %1: %2"_s.arg(shownPath, problem));
-    }
     // "Saved to" is only said of a file that is there, whole
     const QFileInfo saved(writePath);
-    if (!saved.isFile() || saved.size() != out.data().size()) {
-        return fail(u"The preset was not saved: %1 is not there after writing it."_s.arg(shownPath));
+    if (!saved.isFile() || saved.size() != zipData.size()) {
+        return fail(u"The preset was not saved: %1 is not there after writing it."_s.arg(shown(shownPath)));
     }
     // The same files, unpacked, in a folder of the same name next to it. A new folder (mkdir
     // makes none that is there), so nothing is written over; the names in it are the pack's
@@ -1614,7 +1811,7 @@ QVariantMap PresetStore::shareTo(const QString &packId)
     const auto plainPath = shownPath.chopped(4);
     const QDir plain(plainPath);
     if (!folder.mkdir(QFileInfo(plainPath).fileName())) {
-        return fail(u"The .zip was saved to %1, but the folder %2 could not be made."_s.arg(shownPath, plainPath));
+        return fail(u"The .zip was saved to %1, but the folder %2 could not be made."_s.arg(shown(shownPath), shown(plainPath)));
     }
     const auto unpack = [&plain](const QString &name, const QByteArray &data) {
         const auto path = plain.absoluteFilePath(name);
@@ -1634,9 +1831,9 @@ QVariantMap PresetStore::shareTo(const QString &packId)
         unpacked = unpacked && unpack(it.key(), it.value());
     }
     if (!unpacked) {
-        return fail(u"The .zip was saved to %1, but not all of its files could be unpacked into %2."_s.arg(shownPath, plainPath));
+        return fail(u"The .zip was saved to %1, but not all of its files could be unpacked into %2."_s.arg(shown(shownPath), shown(plainPath)));
     }
-    return QVariantMap{{u"ok"_s, true}, {u"file"_s, shownPath}, {u"folder"_s, QFileInfo(shownPath).absolutePath()}};
+    return QVariantMap{{u"ok"_s, true}, {u"file"_s, shown(shownPath)}, {u"opens"_s, shownPath}};
 }
 
 bool PresetStore::openFolderOf(const QString &file) const

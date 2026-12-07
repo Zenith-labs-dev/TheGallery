@@ -63,6 +63,8 @@ class PresetStore : public QObject
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     // the folder packs are saved to
     Q_PROPERTY(QString exportFolder READ exportFolder CONSTANT)
+    // where exported presets are saved, as the user knows it; empty until one was chosen
+    Q_PROPERTY(QString shareFolderShown READ shareFolderShown NOTIFY shareFolderChanged)
     // false in a dev build ("flatpak build"): the app is not installed, and the system's file
     // window hands a file that exists only to an installed app
     Q_PROPERTY(bool systemPickerGivesFiles READ systemPickerGivesFiles CONSTANT)
@@ -145,14 +147,35 @@ public:
 
     // "Bleach preset.zip": the name a pack is exported under
     Q_INVOKABLE QString shareName(const QString &packId) const;
-    // Writes an added pack as a .zip to share into "Preset Exports" in the system's Documents
-    // folder (made if it is not there), under shareName or, if that is taken, "… (2)", "… (3)":
-    // never over a file, never into the library or onto its drive. In it: its info and its
-    // pictures, read from its .zip in the presets folder and packed anew, so that nothing else
-    // that file may hold comes along. The same kind of .zip the presets folder takes.
+    // Exported presets go into a folder the user chose once in the system's folder window
+    // (the app has no standing permission to write anywhere for this); it is remembered in
+    // the app's data. shareFolderState: { usable, shown, reason }; reason says why a chosen
+    // folder can't be used any more (gone, not writable), empty if none was chosen yet.
+    QString shareFolderShown() const;
+    Q_INVOKABLE QVariantMap shareFolderState() const;
+    // Takes the folder that was picked: one that is there and can be written to, never in the
+    // library or on its drive. Returns { ok, error, shown }.
+    Q_INVOKABLE QVariantMap setShareFolder(const QUrl &folder);
+    // Writes an added pack as a .zip to share into the chosen folder, under shareName or, if
+    // that is taken, "… (2)", "… (3)": never over a file, never into the library or onto its
+    // drive. In it: its info and its pictures, read from its .zip in the presets folder and
+    // packed anew, so that nothing else that file may hold comes along. The same kind of .zip
+    // the presets folder takes.
     // The same files are also put, unpacked, into a new folder of the same name next to it.
-    // Returns { ok, error, file, folder }; ok only when the file is there, whole.
-    Q_INVOKABLE QVariantMap shareTo(const QString &packId);
+    // Returns { ok, error, file, opens }; ok only when the file is there, whole. ask: the
+    // folder has to be chosen (again) first, nothing was tried. file is the path as the user
+    // knows it, opens the one the app reaches it by.
+    // replace: the export of the same name that is there (its .zip and the folder it was
+    // unpacked into, nothing else) is removed and this one takes its place, once the new .zip
+    // is written whole.
+    Q_INVOKABLE QVariantMap shareTo(const QString &packId, bool replace = false);
+    // Whether the pack is in the chosen folder already, under its own name ("… preset.zip";
+    // numbered copies are not looked at). Returns { state, file, opens }; state: "none" (not
+    // there), "same" (there, with what an export would write now), "changed" (there, but
+    // with something else), "folder" (the .zip is gone, the folder it was unpacked into is there), "ask" (no folder that can be used). Only reads.
+    Q_INVOKABLE QVariantMap shareState(const QString &packId);
+    // opens the file manager with the file selected (the folder alone if it can't select)
+    Q_INVOKABLE bool showInFolder(const QString &file, const QString &opens) const;
     // opens the folder a file is in, in the file manager
     Q_INVOKABLE bool openFolderOf(const QString &file) const;
     // Reads and checks a .zip that was picked to be added. Returns { ok, error, token, title,
@@ -166,6 +189,7 @@ public:
 
 Q_SIGNALS:
     void changed();
+    void shareFolderChanged();
     void seasonCountsReady(const QString &showName, const QVariantList &counts);
 
 private:
@@ -236,6 +260,8 @@ private:
     bool matches(const QJsonObject &pack, const QString &name) const;
     // reads a pack from the bytes of a .zip; error is set when it is not a good one
     static bool readPack(const QByteArray &zip, Pack &pack, QString &error);
+    // what an export of a pack holds: its info file and its pictures, and these packed anew
+    bool shareData(const QString &packId, QByteArray &zipData, QByteArray &infoData, Pack &pack, QString &error);
     QVariantMap describe(const Pack &pack, const QVariantList &categories);
     bool install(const Pack &pack, QString &error);
     // pack id -> its .zip in the folder, for the files that are there now

@@ -6,8 +6,6 @@ runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
 command: thegallery
-tags:
-  - nightly
 finish-args:
   - --share=ipc
   - --share=network
@@ -15,9 +13,15 @@ finish-args:
   - --socket=wayland
   - --socket=pulseaudio
   - --device=dri
-  # the library drives and folders are found here: read-only, never grant write access
-  - --filesystem=host:ro
-  - --filesystem=home
+  # the library folders are found here, in the home folder and on drives: read-only, never
+  # grant write access
+  - --filesystem=home:ro
+  - --filesystem=/media:ro
+  - --filesystem=/run/media:ro
+  - --filesystem=/mnt:ro
+  # the only folders the app writes to by itself: its presets and its screenshots
+  - --filesystem=~/Gallery Presets:create
+  - --filesystem=xdg-pictures/Gallery screenshots:create
   # the file manager's thumbnail cache: episode thumbnails are read from it, never written
   - --filesystem=~/.cache/thumbnails:ro
   # the folders the app had when it was called Haruna: read once, to copy from, never written
