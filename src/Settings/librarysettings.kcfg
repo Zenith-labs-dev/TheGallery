@@ -38,6 +38,8 @@
     <entry name="PresetCreator" type="String"></entry>
     <!-- the "Donate" button of the library's top bar: its address (https://); empty: the one in Links.qml -->
     <entry name="DonationLink" type="String"></entry>
+    <!-- the "Patreon" button of the Donate window: its address (https://); empty: the one in Links.qml, and no button while that is empty too -->
+    <entry name="PatreonLink" type="String"></entry>
     <!-- the order of the library's top bar, after its buttons were dragged (see TopBarLayout.qml); empty: the usual one -->
     <entry name="TopBarOrder" type="String"></entry>
     <!-- Amazon Associates tag, added to every link to Amazon; empty: no tag (see Shop.qml) -->

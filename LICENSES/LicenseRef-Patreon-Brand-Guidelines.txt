@@ -1,0 +1,8 @@
+The Patreon logo and wordmark are trademarks of Patreon, Inc. They are not covered by this
+project's GPL licence.
+
+src/Library/icons/patreon-lockup-horizontal-black.svg is Patreon's own horizontal lockup, taken
+unchanged from the brand kit linked on https://www.patreon.com/brand ("Download assets"). It is
+used only on the button that opens a Patreon page, as those Brand Guidelines allow ("to inform
+people that you are a Patreon creator and/or that you have a Patreon presence"), and must not be
+altered, recoloured, stretched or used for anything else.

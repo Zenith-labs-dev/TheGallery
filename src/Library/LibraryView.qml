@@ -1504,7 +1504,7 @@ Item {
                     BarDragArea { key: "donate"; bar: topBar }
 
                     text: "Donate"
-                    onClicked: Links.open(Links.donation)
+                    onClicked: donateDialog.bringUp()
 
                     ToolTip.text: "Don't hate, donate."
                     ToolTip.visible: hovered && !topBar.dragging
@@ -2935,6 +2935,12 @@ Item {
 
     MoviesInDialog {
         id: moviesInDialog
+    }
+
+    DonateDialog {
+        id: donateDialog
+
+        minimiseTo: donateButton
     }
 
     Menu {

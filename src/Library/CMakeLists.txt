@@ -21,11 +21,14 @@ qt_add_qml_module(library
     RESOURCES
         # the paintbrush of the "Presets" button
         icons/presets-brush.svg
+        # Patreon's own logo, unchanged (see its .license), on the Patreon button
+        icons/patreon-lockup-horizontal-black.svg
     QML_FILES
         Backdrop.qml
         BarDragArea.qml
         BarOutline.qml
         CategoryCard.qml
+        DonateDialog.qml
         CategoryTile.qml
         ChangePosterDialog.qml
         EpisodeTile.qml

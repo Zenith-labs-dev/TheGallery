@@ -532,21 +532,52 @@ SettingsBasePage {
         TextField {
             id: donationLinkField
 
-            readonly property bool fine: text.trim() === "" || (text.trim().startsWith("https://") && text.trim().length > 8)
+            readonly property bool fine: text.trim() === "" || Links.safe(text) !== ""
 
             text: LibrarySettings.donationLink
             placeholderText: "https://… (optional)"
             maximumLength: 500
-            // red while it is not an https:// address: such a link is never opened
+            // red while it cannot be made an https:// address: such a link is never opened
             color: fine ? Kirigami.Theme.textColor : "#e06c5a"
             Layout.preferredWidth: Kirigami.Units.gridUnit * 16
             onEditingFinished: {
-                LibrarySettings.donationLink = text.trim()
+                // (https:// is put in front when it was left out)
+                text = Links.complete(text)
+                LibrarySettings.donationLink = text
                 LibrarySettings.save()
             }
 
             ToolTip.text: fine ? "Where the “Donate” button of the library goes. Empty: the address built into the app."
-                               : "Has to start with https://"
+                               : "Not a web address that can be opened (https:// only)"
+            ToolTip.visible: hovered
+            ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
+        // the "Patreon" button of the Donate window opens this; empty: the address built in,
+        // and no such button while there is none
+        Label {
+            text: "Patreon link"
+            Layout.alignment: Qt.AlignRight
+        }
+
+        TextField {
+            readonly property bool fine: text.trim() === "" || Links.safe(text) !== ""
+
+            text: LibrarySettings.patreonLink
+            placeholderText: "https://… (optional)"
+            maximumLength: 500
+            // red while it cannot be made an https:// address: such a link is never opened
+            color: fine ? Kirigami.Theme.textColor : "#e06c5a"
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+            onEditingFinished: {
+                // (https:// is put in front when it was left out)
+                text = Links.complete(text)
+                LibrarySettings.patreonLink = text
+                LibrarySettings.save()
+            }
+
+            ToolTip.text: fine ? "Where the “Patreon” button of the Donate window goes. Empty: no Patreon button."
+                               : "Not a web address that can be opened (https:// only)"
             ToolTip.visible: hovered
             ToolTip.delay: Kirigami.Units.toolTipDelay
         }
