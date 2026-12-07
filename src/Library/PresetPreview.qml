@@ -33,6 +33,14 @@ Dialog {
         root.open()
     }
 
+    // the pictures of the example preset (it is no added pack): as openFor
+    function openExample(pack: var) : void {
+        root.pictures = pack.pictures
+        root.labelColor = "gold"
+        root.title = "%1  ·  Example".arg(pack.name)
+        root.open()
+    }
+
     // what the library writes on the tab of a season's folder (see LibraryView.tabLabelOf)
     function tabLabelOf(picture: var) : string {
         if (!picture.folder) {

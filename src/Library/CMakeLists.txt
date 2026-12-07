@@ -24,6 +24,10 @@ qt_add_qml_module(library
         icons/presets-brush.svg
         # Patreon's own logo, unchanged (see its .license), on the Patreon button
         icons/patreon-lockup-horizontal-black.svg
+        icons/example-preset/show.png
+        icons/example-preset/season-1.png
+        icons/example-preset/season-2.png
+        icons/example-preset/season-3.png
     QML_FILES
         Backdrop.qml
         BarDragArea.qml

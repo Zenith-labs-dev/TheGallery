@@ -32,6 +32,25 @@ ScrollView {
     // packs in the folder that could not be added: [ { file, error } ]
     property var problems: []
 
+    // What a preset looks like, for a Presets page that has none yet: a made-up show with
+    // pictures that come with the app. It is only ever shown: it is no pack, nothing of it is
+    // saved anywhere, and it is gone as soon as there is a real preset.
+    readonly property var exampleGroups: {
+        const picture = name => Qt.resolvedUrl("icons/example-preset/" + name).toString()
+        const tab = {x: 0.035, y: 0.054, width: 0.395, height: 0.156, stripWidth: 0.925, lightText: true}
+        const pictures = [{name: "Show icon", url: picture("show.png"), number: -1, folder: false}]
+        for (let number = 1; number <= 3; ++number) {
+            pictures.push({name: "Season %1".arg(number), url: picture("season-%1.png".arg(number)), number: number, folder: true, tab: tab})
+        }
+        return [{
+            show: "The Example Show", inLibrary: false, showPath: "", showName: "", category: "", categoryPath: "",
+            packs: [{
+                example: true, id: "", title: "The Example Show", name: "The Example Show", creator: "The Gallery", version: 1, date: "",
+                previews: pictures.map(entry => entry.url), pictures: pictures, file: "", on: false, perRow: 0
+            }]
+        }]
+    }
+
     // to the show's page in the library
     signal showRequested(categoryPath: string, showPath: string)
     readonly property int packCount: groups.reduce((sum, group) => sum + group.packs.length, 0)
@@ -179,7 +198,8 @@ ScrollView {
         }
 
         Repeater {
-            model: root.groups
+            // (no preset yet: the example)
+            model: root.packCount === 0 ? root.exampleGroups : root.groups
 
             Column {
                 id: group
@@ -204,7 +224,8 @@ ScrollView {
                     }
 
                     Label {
-                        text: group.modelData.inLibrary ? "in your library  ·  %1".arg(group.modelData.category) : "not in your library"
+                        text: group.modelData.packs[0].example === true ? "an example"
+                              : group.modelData.inLibrary ? "in your library  ·  %1".arg(group.modelData.category) : "not in your library"
                         textFormat: Text.PlainText
                         opacity: group.modelData.inLibrary ? 0.7 : 0.5
                         elide: Text.ElideRight
@@ -224,6 +245,8 @@ ScrollView {
                             id: tile
 
                             required property var modelData
+                            // the example preset: only to look at
+                            readonly property bool example: modelData.example === true
 
                             width: Math.min(Kirigami.Units.gridUnit * 20, group.width)
                             height: tileColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
@@ -236,10 +259,36 @@ ScrollView {
                             MouseArea {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.RightButton
+                                enabled: !tile.example
                                 onClicked: {
                                     tileMenu.group = group.modelData
                                     tileMenu.pack = tile.modelData
                                     tileMenu.popup()
+                                }
+                            }
+
+                            // "Example", in the corner
+                            Rectangle {
+                                visible: tile.example
+                                z: 1
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: Kirigami.Units.smallSpacing
+                                width: exampleTag.implicitWidth + Kirigami.Units.largeSpacing * 2
+                                height: exampleTag.implicitHeight + Kirigami.Units.smallSpacing
+                                radius: height / 2
+                                color: Qt.rgba(0, 0, 0, 0.75)
+                                border.width: 1
+                                border.color: Qt.rgba(root.gold.r, root.gold.g, root.gold.b, 0.7)
+
+                                Label {
+                                    id: exampleTag
+
+                                    anchors.centerIn: parent
+                                    text: "Example"
+                                    textFormat: Text.PlainText
+                                    color: root.gold
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 }
                             }
 
@@ -293,7 +342,7 @@ ScrollView {
 
                                 Label {
                                     text: "for %1%2%3".arg(group.modelData.show)
-                                          .arg(group.modelData.inLibrary ? "" : " (not in your library)")
+                                          .arg(group.modelData.inLibrary || tile.example ? "" : " (not in your library)")
                                           .arg(tile.modelData.perRow > 0 ? "  ·  %1 per row".arg(tile.modelData.perRow) : "")
                                     textFormat: Text.PlainText
                                     opacity: 0.7
@@ -314,8 +363,9 @@ ScrollView {
                                         enabled: group.modelData.inLibrary
                                         onToggled: PresetStore.use(group.modelData.showPath, tile.modelData.id, checked)
 
-                                        ToolTip.text: group.modelData.inLibrary ? "%1 uses this preset".arg(group.modelData.showName)
-                                                                                : "The show is not in your library"
+                                        ToolTip.text: tile.example ? "This is only an example"
+                                                      : group.modelData.inLibrary ? "%1 uses this preset".arg(group.modelData.showName)
+                                                                                  : "The show is not in your library"
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 500
                                     }
@@ -327,7 +377,7 @@ ScrollView {
                                     // every picture of it, large; changes nothing
                                     Button {
                                         text: "Preview"
-                                        onClicked: previewDialog.openFor(tile.modelData)
+                                        onClicked: tile.example ? previewDialog.openExample(tile.modelData) : previewDialog.openFor(tile.modelData)
 
                                         ToolTip.text: "Look at all the pictures of this preset"
                                         ToolTip.visible: hovered
@@ -337,6 +387,7 @@ ScrollView {
                                     // to the show's page; greyed out when the show is not in the library
                                     Button {
                                         text: "Open show"
+                                        visible: !tile.example
                                         enabled: group.modelData.inLibrary
                                         onClicked: root.showRequested(group.modelData.categoryPath, group.modelData.showPath)
 
@@ -353,6 +404,7 @@ ScrollView {
                                     // as "Export preset" of the right-click menu
                                     Button {
                                         text: "Export"
+                                        visible: !tile.example
                                         onClicked: root.exportPack(tile.modelData.id)
 
                                         ToolTip.text: "Save this preset to Documents/Preset Exports"
@@ -366,6 +418,16 @@ ScrollView {
                     }
                 }
             }
+        }
+
+        // under the example
+        Label {
+            visible: root.packCount === 0
+            text: "Presets give a show its own icon and season folder art. Got a preset .zip? Import it to get started."
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            opacity: 0.8
+            Layout.fillWidth: true
         }
 
         Item {
