@@ -68,11 +68,10 @@ QtObject {
     }
 
     // One setting for all episode pages: how many episode thumbnails per row (3 to 12), they
-    // scale to fill the width. 0 until a number is picked: thumbnails of the size set above,
-    // as many per row as fit.
+    // scale to fill the width. 5 until another number is picked.
     readonly property int episodesPerRow: {
         const saved = root.overrides.episodesPerRow ?? 0
-        return saved >= 3 && saved <= 12 ? saved : 0
+        return saved >= 3 && saved <= 12 ? saved : 5
     }
 
     // How large the season folders on a show's page are: a step from 1 to 12, see
@@ -117,7 +116,12 @@ QtObject {
     }
     readonly property int showsRowSpacing: root.category === "" ? root.rowSpacingDefault
                                                                : root.rowSpacingStep(root.overrides["rowSpacing." + root.category])
-    readonly property int episodesRowSpacing: root.rowSpacingStep(root.overrides.episodesRowSpacing)
+    // (pages of episodes start two steps roomier than the other grids)
+    readonly property int episodesRowSpacingDefault: 7
+    readonly property int episodesRowSpacing: {
+        const saved = root.overrides.episodesRowSpacing
+        return saved >= root.rowSpacingTightest && saved <= root.rowSpacingRoomiest ? saved : root.episodesRowSpacingDefault
+    }
     // The gap between rows at a step, from the gap the grid has by itself. slack: how much
     // of a tile's top is empty for sure, so that the tightest step can put the next row that
     // much into it: right under the text of the row above, and never over it. more: how

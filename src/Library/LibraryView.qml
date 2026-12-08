@@ -145,6 +145,12 @@ Item {
     // To make room for larger folders the curtains are pulled back towards the edges of the
     // window: by up to about 2 inches each, and never so far that less than this is left of one.
     readonly property real curtainPullLimit: 192
+    // On a show's page of season folders the curtains are at the same place for every show:
+    // this share of the window's width is left of each (where they are for five folders in a
+    // row at size 7). The folders fit between them, whatever their size and number in a row.
+    readonly property real seasonCurtainShare: 0.0875
+    readonly property real seasonCurtain: backdrop.style === "theater"
+                                          ? Math.min(backdrop.curtainWidth, Math.round(root.width * seasonCurtainShare)) : 0
     readonly property real curtainLeast: 24
     // How far the outer spots stay away from the edges of the open backdrop: from the inner edge of
     // the curtains at the sides, from the top and from the bottom of the page. In logical pixels
@@ -415,7 +421,11 @@ Item {
     // the thumbnails, so that an arrow is never over a thumbnail.
     readonly property int showArrowEdge: 14
     readonly property int showArrowSize: Math.round(Math.max(30, Math.min(46, Math.max(backdrop.sideWidth, 48) * 0.42)))
-    readonly property int episodeSideRoom: showArrowEdge + showArrowSize + Kirigami.Units.largeSpacing
+    // With curtains at the sides the thumbnails stay between them: the room at each side is
+    // then the curtain (as wide as it is by itself, not pulled back) and a small gap.
+    readonly property real episodeCurtain: backdrop.style === "theater" ? backdrop.curtainWidth : 0
+    readonly property int episodeSideRoom: Math.max(showArrowEdge + showArrowSize + Kirigami.Units.largeSpacing,
+                                                    Math.ceil(episodeCurtain) + Kirigami.Units.largeSpacing)
     // (at the right the scrollbar's room is part of it)
     readonly property int episodeRightRoom: Math.max(Kirigami.Units.largeSpacing, episodeSideRoom - showView.ScrollBar.vertical.width)
 
@@ -435,6 +445,11 @@ Item {
     readonly property real episodeGap: Tuning.episodesPerRow > 0
         ? Math.floor((episodesWidth - Tuning.episodesPerRow * episodeThumbWidth) / Math.max(1, Tuning.episodesPerRow - 1))
         : Tuning.values.episodeGap
+
+    readonly property int episodeRowSlack: Tuning.episodesPerRow > 0
+        ? Math.max(0, Math.floor((episodesWidth - Tuning.episodesPerRow * episodeThumbWidth
+                                  - (Tuning.episodesPerRow - 1) * episodeGap) / 2))
+        : 0
 
     // movies start at 8 per row, shows at 9
     Binding {
@@ -805,13 +820,22 @@ Item {
         const key = "seasonLayout:" + title.path + (preset.pack ? "#" + preset.pack : "")
         const saved = Tuning.record(key)
         const columns = saved.columns === 4 || saved.columns === 5 ? saved.columns : (preset.columns ?? 5)
+        // (what a show has until it is set: larger folders in closer rows for live action)
+        const usual = columns === 5 && root.liveActionShown ? {size: 7, rows: Tuning.rowSpacingTightest}
+                                                            : {size: Tuning.seasonFolderDefault, rows: Tuning.rowSpacingDefault}
         let size = saved["size" + columns]
         if (!(size >= 1 && size <= Tuning.seasonFolderSteps)) {
-            size = preset.columns === columns && preset.size >= 1 ? preset.size : Tuning.seasonFolderDefault
+            size = preset.columns === columns && preset.size >= 1 ? preset.size : usual.size
         }
         // (the row spacing of that layout: only what was picked here, a preset brings none)
-        return {columns: columns, size: size, rows: Tuning.rowSpacingStep(saved["rows" + columns]), key: key}
+        const rows = saved["rows" + columns]
+        return {columns: columns, size: size,
+                rows: rows >= Tuning.rowSpacingTightest && rows <= Tuning.rowSpacingRoomiest ? rows : usual.rows, key: key}
     }
+
+    // the open category holds live action shows: by its folder's name ("Live Action", "live-action")
+    readonly property bool liveActionShown: currentCategory !== null && !moviesShown
+        && String(currentCategory.name).toLowerCase().replace(/[^a-z]/g, "") === "liveaction"
 
     function setSeasonLayout(what: string, value: int) : void {
         if (root.seasonLayout.key === "") {
@@ -2122,9 +2146,11 @@ Item {
                 // what the columns need besides the folders themselves
                 readonly property real besides: root.loneSpotEdgeInset * 2 + (root.loneSpotColumns - 1) * root.loneSpotMinGapX
                 readonly property real largestWidth: (root.width - curtainSmallest * 2 - besides) / root.loneSpotColumns
-                readonly property int tileWidth: Math.max(28, Math.floor(largestWidth * Tuning.seasonFolderShare(root.seasonLayout.size)))
-                readonly property real curtainShown: Math.max(curtainSmallest, Math.min(curtainNormal,
-                    Math.floor((root.width - root.loneSpotColumns * tileWidth - besides) / 2)))
+                // (the curtains stay where they are: a size that is too large for the room
+                // between them is as large as fits there)
+                readonly property real curtainShown: root.seasonCurtain
+                readonly property int tileWidth: Math.max(28, Math.min(Math.floor(largestWidth * Tuning.seasonFolderShare(root.seasonLayout.size)),
+                                                                       Math.floor((root.width - curtainShown * 2 - besides) / root.loneSpotColumns)))
                 // the room between the rows grows and shrinks with the folders
                 readonly property real rowGap: Math.max(root.loneSpotRowGap, Math.round(tileWidth * 0.14))
 
@@ -2403,7 +2429,8 @@ Item {
 
                     // (the room for the arrows at the sides is inside each season, as padding)
                     width: root.episodeSideRoom + root.episodesWidth
-                    leftPadding: root.episodeSideRoom
+                    // (the few pixels a full row leaves over are shared between the two sides)
+                    leftPadding: root.episodeSideRoom + root.episodeRowSlack
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading {
@@ -2793,9 +2820,14 @@ Item {
             readonly property real least: width / 2 + 2
             readonly property real farthest: Math.max(least, strip - width / 2)
             readonly property real lowest: Math.max(least, underBar - width / 2 - 2)
-            // (where it was put, and where it is shown: beside episodes always at the edge)
+            // (where it was put, and where it is shown: beside episodes always at the same distance)
             readonly property real placedFromEdge: spot ? Math.max(least, Math.min(farthest, spot.x * strip)) : edge + width / 2
-            readonly property real fromEdge: besideEpisodes ? edge + width / 2 : placedFromEdge
+            // (with curtains: on the middle of its curtain, which the thumbnails stay clear of)
+            // (and so on the page of season folders, whose curtains are at one place for every show)
+            readonly property bool onSeasonCurtain: root.seasonFoldersShown && root.seasonCurtain > 0
+            readonly property real fromEdge: besideEpisodes
+                                             ? (root.episodeCurtain > 0 ? Math.max(least, root.episodeCurtain / 2) : edge + width / 2)
+                                             : onSeasonCurtain ? Math.max(least, root.seasonCurtain / 2) : placedFromEdge
             readonly property real fromBar: spot ? Math.max(least, Math.min(lowest, spot.y * underBar)) : edge + height / 2
 
             visible: root.showPageShown && !root.eleganceOpen && root.arrowIndex >= 0
@@ -2817,7 +2849,7 @@ Item {
             onMenuRequested: arrowMenu.popup()
             onDragged: (middleX, middleY, alone) => {
                 // (beside episodes it only moves up and down: how far from the edge it was put stays)
-                const distance = besideEpisodes ? placedFromEdge
+                const distance = besideEpisodes || onSeasonCurtain ? placedFromEdge
                                                 : Math.max(least, Math.min(farthest, pointsLeft ? middleX : root.width - middleX))
                 const down = Math.max(least, Math.min(lowest, middleY - root.topHeight))
                 const placed = {x: distance / strip, y: down / underBar}

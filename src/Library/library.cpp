@@ -11,6 +11,7 @@
 #include "posterstore.h"
 
 #include <algorithm>
+#include <numeric>
 
 #include <QCollator>
 #include <QCoreApplication>
@@ -142,14 +143,80 @@ QVariantMap visibleTitle(QVariantMap title, const QSet<QString> &hidden)
     return title;
 }
 
+// The episode's number in the name of its file (without the extension), with the season
+// where the name says it: "S03E01", "S01 Ep 01", "3x01", "S3: Episode 1", "Episode 1",
+// "Ep 1", "E01", or a number the name starts with ("01 - Name"). Episode -1 if it has
+// none, season 0 if it says none. What is in square brackets (a release group, a video's
+// id) is not looked at.
+struct EpisodeNumber {
+    int season = 0;
+    int episode = -1;
+};
+
+EpisodeNumber episodeNumberOfFile(const QString &baseName)
+{
+    static const QRegularExpression brackets(u"\\[[^\\]]*\\]"_s);
+    static const QRegularExpression sxxeyy(u"(?<![a-z0-9])s(\\d{1,2})[ ._-]*e(?:p(?:isode)?)?[ ._#-]*(\\d{1,4})(?![a-z0-9])"_s,
+                                           QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression nxnn(u"(?<![a-z0-9])(\\d{1,2})x(\\d{1,4})(?![a-z0-9])"_s, QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression episode(u"(?<![a-z0-9])episode[ ._#-]*(\\d{1,4})(?![a-z0-9])"_s, QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression ep(u"(?<![a-z0-9])ep[ ._#-]*(\\d{1,4})(?![a-z0-9])"_s, QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression e(u"(?<![a-z0-9])e(\\d{1,4})(?![a-z0-9])"_s, QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression leading(u"^\\s*(\\d{1,4})(?![a-z0-9])"_s, QRegularExpression::CaseInsensitiveOption);
+    auto name = baseName;
+    name.remove(brackets);
+    for (const auto &expression : {sxxeyy, nxnn}) {
+        const auto match = expression.match(name);
+        if (match.hasMatch()) {
+            return {match.captured(1).toInt(), match.captured(2).toInt()};
+        }
+    }
+    for (const auto &expression : {episode, ep, e, leading}) {
+        const auto match = expression.match(name);
+        if (match.hasMatch()) {
+            return {0, match.captured(1).toInt()};
+        }
+    }
+    return {};
+}
+
+// The videos of a folder as its episodes, in the order of the episode numbers in their
+// names; the few without a number come first, by name. Where no more than half of the
+// names have a number (videos that are no episodes, some of whose names start with a
+// number), all are in the order of their names: "Episode 2" before "Episode 10". Never by a
+// file's date.
 QVariantList episodesIn(const QString &path)
 {
     QVariantList episodes;
-    const auto files = listDir(path, QDir::Files);
-    for (const auto &file : files) {
-        if (!isVideo(file)) {
-            continue;
+    QFileInfoList files;
+    QList<EpisodeNumber> numbers;
+    int numbered = 0;
+    const auto all = listDir(path, QDir::Files);
+    for (const auto &file : all) {
+        if (isVideo(file)) {
+            files.append(file);
+            numbers.append(episodeNumberOfFile(file.completeBaseName()));
+            numbered += numbers.last().episode >= 0 ? 1 : 0;
         }
+    }
+    if (numbered * 2 > files.size()) {
+        QList<int> order(files.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(), [&numbers](int a, int b) {
+            const auto &first = numbers.at(a);
+            const auto &second = numbers.at(b);
+            if ((first.episode < 0) != (second.episode < 0)) {
+                return first.episode < 0;
+            }
+            return first.season != second.season ? first.season < second.season : first.episode < second.episode;
+        });
+        QFileInfoList sorted;
+        for (const int index : std::as_const(order)) {
+            sorted.append(files.at(index));
+        }
+        files = sorted;
+    }
+    for (const auto &file : std::as_const(files)) {
         episodes.append(QVariantMap{
             {u"name"_s, file.completeBaseName()},
             {u"path"_s, file.absoluteFilePath()},
