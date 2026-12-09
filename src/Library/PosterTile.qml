@@ -109,12 +109,15 @@ Item {
 
         anchors.top: posterFrame.bottom
         anchors.topMargin: Tuning.values.gridTitleGap
+        // a name on two lines: the second line starts under the first letter of the first,
+        // and the two together are in the middle
+        x: lineCount > 1 ? Math.max(0, Math.round((width - contentWidth) / 2)) : 0
         width: root.posterWidth
         height: implicitHeight
         font.pointSize: Tuning.values.gridTitleSize
         text: root.name
         textFormat: Text.PlainText
-        horizontalAlignment: Text.AlignHCenter
+        horizontalAlignment: lineCount > 1 ? Text.AlignLeft : Text.AlignHCenter
         wrapMode: Text.Wrap
         maximumLineCount: 2
         elide: Text.ElideRight

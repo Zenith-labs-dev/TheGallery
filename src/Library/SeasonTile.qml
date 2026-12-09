@@ -40,8 +40,14 @@ Item {
 
     property int tileWidth: Kirigami.Units.gridUnit * 11
     // room for the name and the count under the folder: may be wider than the folder where
-    // there is space beside it; longer texts are cut short with "…"
+    // there is space beside it; a longer name goes on to a second line, and is cut short
+    // with "…" if two lines are not enough
     property real textWidth: tileWidth
+    // the name is on two lines
+    readonly property bool nameWraps: label.lineCount > 1
+    // room kept for a second line of the name also when this one has only one, so that the
+    // counts of folders next to each other stay on one line
+    property bool twoNameLines: false
     readonly property bool hasIcon: root.icon !== "" && iconImage.status !== Image.Error
 
     // double-click, like the other tiles; a single click does nothing
@@ -228,16 +234,27 @@ Item {
 
         anchors.top: picture.bottom
         anchors.topMargin: Tuning.values.seasonTitleGap
-        x: (root.tileWidth - width) / 2
+        // a name on two lines: the second line starts under the first letter of the first,
+        // and the two together are in the middle
+        x: (root.tileWidth - width) / 2 + (lineCount > 1 ? Math.max(0, Math.round((width - contentWidth) / 2)) : 0)
         width: root.textWidth
+        height: Math.max(implicitHeight, root.twoNameLines ? labelMetrics.height + labelMetrics.lineSpacing : 0)
         font.pointSize: Tuning.values.gridTitleSize
         text: root.name
         textFormat: Text.PlainText
         // the season to continue with is marked in the accent colour
         color: root.current || root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
         font.bold: true
-        horizontalAlignment: Text.AlignHCenter
+        horizontalAlignment: lineCount > 1 ? Text.AlignLeft : Text.AlignHCenter
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
         elide: Text.ElideRight
+
+        FontMetrics {
+            id: labelMetrics
+
+            font: label.font
+        }
     }
 
     Label {

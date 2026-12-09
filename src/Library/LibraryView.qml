@@ -2140,6 +2140,22 @@ Item {
                 readonly property var seasons: root.seasonFoldersShown && root.currentTitle ? root.currentTitle.seasons : []
                 // the name and the number of episodes under a folder
                 readonly property real textHeight: Tuning.values.seasonTitleGap + nameMetrics.height + countMetrics.height
+                // A name that is too long for one line goes on to a second. The folders and the
+                // rows stay where they are; only the counts of the row that name is in sit one
+                // line lower, all of them, so that they stay in line.
+                // (the rows with such a name; wrapRevision: a tile's name got or lost its second line)
+                property int wrapRevision: 0
+                readonly property var wrappedRows: {
+                    wrapRevision
+                    const found = {}
+                    for (let i = 0; i < seasonTiles.count; i++) {
+                        const tile = seasonTiles.itemAt(i)
+                        if (tile && tile.nameWraps) {
+                            found[Math.floor(tile.spot / root.loneSpotColumns)] = true
+                        }
+                    }
+                    return found
+                }
                 // How large the folders are is picked with "Folder size" (Tuning.seasonFolderSize),
                 // as a share of the largest size: the columns of a page next to each other with
                 // their gap, the distance to the curtains at both sides, and the curtains pulled
@@ -2229,8 +2245,22 @@ Item {
                 function spotX(spot: int) : real {
                     return firstX + (spot % root.loneSpotColumns) * stepX
                 }
+                // How far the rows under a row with a name on two lines move down for it: not at
+                // all where the room between the rows takes the second line, by what is missing
+                // where it doesn't (rows set close together), so that nothing ends up on top of
+                // each other.
+                readonly property real wrapShift: Math.max(0, Math.min(nameMetrics.lineSpacing, nameMetrics.lineSpacing - (stepY - tileHeight)))
                 function spotY(spot: int) : real {
-                    return firstY + Math.floor(spot / root.loneSpotColumns) * stepY
+                    const row = Math.floor(spot / root.loneSpotColumns)
+                    let shift = 0
+                    if (wrapShift > 0) {
+                        for (const wrapped in wrappedRows) {
+                            if (Number(wrapped) < row) {
+                                shift += wrapShift
+                            }
+                        }
+                    }
+                    return firstY + row * stepY + shift
                 }
 
                 // index of the season whose tile is dragged, -1 if none
@@ -2305,7 +2335,8 @@ Item {
                 width: seasonFoldersView.availableWidth
                 // down to the last row of spots when there are more rows than fit on the page (it
                 // scrolls then); never less than the page, for the right-click on it
-                implicitHeight: spotY(spotCount - 1) + tileHeight + edgeY
+                // (and to the second line of a name in the last row)
+                implicitHeight: spotY(spotCount - 1) + tileHeight + edgeY + (wrappedRows[rows - 1] === true ? nameMetrics.lineSpacing : 0)
                 height: Math.max(stageBottom, implicitHeight)
 
                 // right-click on the empty backdrop
@@ -2334,6 +2365,8 @@ Item {
                 }
 
                 Repeater {
+                    id: seasonTiles
+
                     model: seasonsGrid.seasons
 
                     SeasonTile {
@@ -2348,6 +2381,8 @@ Item {
                         tileWidth: seasonsGrid.tileWidth
                         // the texts may use the room up to the next folder
                         textWidth: Math.max(seasonsGrid.tileWidth, seasonsGrid.stepX - Kirigami.Units.largeSpacing)
+                        twoNameLines: seasonsGrid.wrappedRows[Math.floor(spot / root.loneSpotColumns)] === true
+                        onNameWrapsChanged: seasonsGrid.wrapRevision += 1
                         x: dragged ? seasonsGrid.dragX : seasonsGrid.spotX(spot)
                         y: dragged ? seasonsGrid.dragY : seasonsGrid.spotY(spot)
                         // the dragged tile is above the others

@@ -42,7 +42,8 @@ Item {
     // from the thumbnail to the name under it, as under the posters and the season folders
     readonly property real titleGap: Tuning.values.gridTitleGap
 
-    height: frame.height + titleGap + label.height + extraBelow
+    // (always room for two lines of the name, so that rows line up)
+    height: frame.height + titleGap + fontMetrics.lineSpacing * 2 + extraBelow
 
     Component.onCompleted: root.thumbnail = root.thumbnails.request(root.path)
 
@@ -114,14 +115,17 @@ Item {
 
         anchors.top: frame.bottom
         anchors.topMargin: root.titleGap
+        // a name on two lines: the second line starts under the first letter of the first,
+        // and the two together are in the middle
+        x: lineCount > 1 ? Math.max(0, Math.round((width - contentWidth) / 2)) : 0
         width: root.thumbnailWidth
-        // always room for two lines, so that rows line up
-        height: fontMetrics.lineSpacing * 2
+        // (as high as its lines: held to the room kept for it, a second line that is a
+        // fraction of a pixel too high would be left out)
         font.pointSize: Tuning.values.episodeTextSize
         text: "%1. %2".arg(root.number).arg(root.name)
         color: root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
         textFormat: Text.PlainText
-        horizontalAlignment: Text.AlignHCenter
+        horizontalAlignment: lineCount > 1 ? Text.AlignLeft : Text.AlignHCenter
         wrapMode: Text.Wrap
         maximumLineCount: 2
         elide: Text.ElideRight
