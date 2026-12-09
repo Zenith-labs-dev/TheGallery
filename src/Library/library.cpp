@@ -7,6 +7,7 @@
 
 #include "library.h"
 #include "hiddenstore.h"
+#include "seasonorder.h"
 #include "libraries.h"
 #include "posterstore.h"
 
@@ -137,6 +138,19 @@ QVariantMap visibleTitle(QVariantMap title, const QSet<QString> &hidden)
         season[u"episodes"_s] = episodes;
         seasons.append(season);
     }
+    // the order the user dragged the season folders into: those first, as they were put; a
+    // season that came later follows at the end, one that is gone is simply not there
+    const auto order = SeasonOrder::instance()->orderFor(path);
+    if (!order.isEmpty()) {
+        const auto placeOf = [&order, &path](const QVariant &entry) {
+            const auto season = entry.toMap();
+            const int place = order.indexOf(HiddenStore::seasonKey(path, season.value(u"path"_s).toString(), season.value(u"name"_s).toString()));
+            return place < 0 ? int(order.size()) : place;
+        };
+        std::stable_sort(seasons.begin(), seasons.end(), [&placeOf](const QVariant &a, const QVariant &b) {
+            return placeOf(a) < placeOf(b);
+        });
+    }
     title[u"seasons"_s] = seasons;
     title[u"episodeCount"_s] = episodeCount;
     title[u"firstVideo"_s] = firstVideo;
@@ -145,12 +159,15 @@ QVariantMap visibleTitle(QVariantMap title, const QSet<QString> &hidden)
 
 // The episode's number in the name of its file (without the extension), with the season
 // where the name says it: "S03E01", "S01 Ep 01", "3x01", "S3: Episode 1", "Episode 1",
-// "Ep 1", "E01", or a number the name starts with ("01 - Name"). Episode -1 if it has
+// "Ep 1", "E01", or a number the name starts with ("01 - Name"); failing all of those, a
+// number set off by separators ("Show - 03", "Show_06_"). Episode -1 if it has
 // none, season 0 if it says none. What is in square brackets (a release group, a video's
 // id) is not looked at.
 struct EpisodeNumber {
     int season = 0;
     int episode = -1;
+    // only found as a number set off by separators, the name does not say "episode"
+    bool loose = false;
 };
 
 EpisodeNumber episodeNumberOfFile(const QString &baseName)
@@ -177,6 +194,34 @@ EpisodeNumber episodeNumberOfFile(const QString &baseName)
             return {0, match.captured(1).toInt()};
         }
     }
+    // None of those: a number that is only set off by separators, "Show - 03 (1080p)",
+    // "Show_-_03_(Dual_Audio)", "Show_06_(x265)", "Show 03". What is in parentheses is not
+    // looked at either, nor a resolution, bit depth, codec, a number with a decimal point
+    // (5.1) or a year. The number after a dash comes first, then one between underscores,
+    // then the one the name ends with.
+    static const QRegularExpression parentheses(u"\\([^)]*\\)"_s);
+    static const QRegularExpression noise(u"(?<![a-z0-9])(?:\\d{3,4}[pi]|\\d{1,2}[ ._-]?bits?|[hx][ ._-]?26[45]|hevc|avc)(?![a-z0-9])"_s,
+                                          QRegularExpression::CaseInsensitiveOption);
+    // (sound: 5.1, 2.0)
+    static const QRegularExpression decimal(u"(?<![0-9])\\d\\.\\d(?![0-9])"_s);
+    static const QRegularExpression afterDash(u"-[ ._]*(\\d{1,4})(?![a-z0-9])"_s, QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression betweenUnderscores(u"_(\\d{1,4})(?=_)"_s);
+    static const QRegularExpression atEnd(u"(?<![a-z0-9])(\\d{1,4})[ ._-]*$"_s, QRegularExpression::CaseInsensitiveOption);
+    name.remove(parentheses);
+    name.remove(noise);
+    name.remove(decimal);
+    for (const auto &expression : {afterDash, betweenUnderscores, atEnd}) {
+        auto matches = expression.globalMatch(name);
+        while (matches.hasNext()) {
+            const auto text = matches.next().captured(1);
+            const int number = text.toInt();
+            // (a year is no episode)
+            if (text.size() == 4 && number >= 1900 && number <= 2099) {
+                continue;
+            }
+            return {0, number, true};
+        }
+    }
     return {};
 }
 
@@ -191,22 +236,26 @@ QVariantList episodesIn(const QString &path)
     QFileInfoList files;
     QList<EpisodeNumber> numbers;
     int numbered = 0;
+    // where numbers are only set off by separators, a name without one comes after them, as
+    // it does by name ("Show 1" ... "Show 4", "Show_ The Finale")
+    bool loose = false;
     const auto all = listDir(path, QDir::Files);
     for (const auto &file : all) {
         if (isVideo(file)) {
             files.append(file);
             numbers.append(episodeNumberOfFile(file.completeBaseName()));
             numbered += numbers.last().episode >= 0 ? 1 : 0;
+            loose = loose || numbers.last().loose;
         }
     }
     if (numbered * 2 > files.size()) {
         QList<int> order(files.size());
         std::iota(order.begin(), order.end(), 0);
-        std::stable_sort(order.begin(), order.end(), [&numbers](int a, int b) {
+        std::stable_sort(order.begin(), order.end(), [&numbers, loose](int a, int b) {
             const auto &first = numbers.at(a);
             const auto &second = numbers.at(b);
             if ((first.episode < 0) != (second.episode < 0)) {
-                return first.episode < 0;
+                return loose ? second.episode < 0 : first.episode < 0;
             }
             return first.season != second.season ? first.season < second.season : first.episode < second.episode;
         });
@@ -818,6 +867,11 @@ Library::Library(QObject *parent)
         updateVisible();
         Q_EMIT categoriesChanged();
     });
+    // the season folders of a show were dragged into another order, or put back
+    connect(SeasonOrder::instance(), &SeasonOrder::changed, this, [this]() {
+        updateVisible();
+        Q_EMIT categoriesChanged();
+    });
     refresh();
 }
 
@@ -829,7 +883,7 @@ QVariantList Library::categories() const
 void Library::updateVisible()
 {
     const auto hidden = HiddenStore::instance()->paths();
-    if (hidden.isEmpty()) {
+    if (hidden.isEmpty() && SeasonOrder::instance()->isEmpty()) {
         m_visibleCategories = m_categories;
         return;
     }

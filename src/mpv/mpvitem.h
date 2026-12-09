@@ -109,6 +109,11 @@ public:
      * cache the watch later time position to be used by the seekToWatchLaterPosition action
      * useful when resuming playback is disabled
      */
+    // The playing file is an episode of a show in the library: at its end the library's order
+    // decides what comes next (the next episode, into the next season too; nothing after the
+    // show's last one), not how many files happen to be in its folder.
+    Q_PROPERTY(bool libraryEpisode MEMBER m_libraryEpisode NOTIFY libraryEpisodeChanged)
+
     Q_PROPERTY(double watchLaterPosition READ watchLaterPosition WRITE setWatchLaterPosition NOTIFY watchLaterPositionChanged)
     double watchLaterPosition() const;
     void setWatchLaterPosition(double _watchLaterPosition);
@@ -208,6 +213,7 @@ Q_SIGNALS:
     void watchPercentageChanged();
     void positionChanged();
     void watchLaterPositionChanged();
+    void libraryEpisodeChanged();
     void durationChanged();
     void remainingChanged();
     void pauseChanged();
@@ -285,6 +291,7 @@ private:
     double m_playbackSpeed{1.0};
 
     double m_watchLaterPosition{0.0};
+    bool m_libraryEpisode{false};
     bool m_isReady{false};
     QUrl m_currentUrl;
     std::unique_ptr<ChaptersModel> m_chaptersModel;

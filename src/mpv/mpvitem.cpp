@@ -375,7 +375,8 @@ MpvItem::EndOfFileAction MpvItem::endOfFileAction() const
     }
 
     if (behavior == u"RepeatPlaylist"_s) {
-        if (playlistModel->rowCount() == 1) {
+        // (a season whose folder holds a single file is not played again: the show goes on)
+        if (playlistModel->rowCount() == 1 && !m_libraryEpisode) {
             return EndOfFileAction::Replay;
         }
 

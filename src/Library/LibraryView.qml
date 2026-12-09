@@ -47,6 +47,10 @@ Item {
         if (!seasonArrows) {
             return []
         }
+        if (SeasonOrder.orders[currentTitle.path] !== undefined) {
+            // dragged into an order of its own: that order, in both layouts
+            return currentTitle.seasons.map((season, index) => ({name: season.name, seasonIndex: index, spot: index}))
+        }
         const spots = tileSpots.spotsFor(currentTitle)
         return currentTitle.seasons
             .map((season, index) => ({name: season.name, seasonIndex: index, spot: spots[index] ?? index}))
@@ -2251,18 +2255,44 @@ Item {
                     return best
                 }
 
-                // The dragged tile goes to the spot, a tile that is already there takes its old spot.
-                function drop(index: int, spot: int) : void {
-                    const changed = spots.slice()
-                    const other = changed.indexOf(spot)
+                // Where everything is once the dragged tile is put on the spot. On a free spot it
+                // just sits there. On another tile's spot it takes that place in the row and the
+                // tiles between the two move up by one to make room.
+                // { spots: the spot of each season, order: the seasons (their indexes) by spot }
+                function arranged(index: int, spot: int) : var {
+                    const result = spots.slice()
+                    const other = result.indexOf(spot)
                     if (other >= 0 && other !== index) {
-                        changed[other] = changed[index]
+                        const bySpot = result.map((_, i) => i).sort((a, b) => result[a] - result[b])
+                        const places = bySpot.map(i => result[i])
+                        const forward = result[index] < spot
+                        const rest = bySpot.filter(i => i !== index)
+                        rest.splice(rest.indexOf(other) + (forward ? 1 : 0), 0, index)
+                        rest.forEach((season, place) => result[season] = places[place])
+                    } else {
+                        result[index] = spot
                     }
-                    changed[index] = spot
+                    return {spots: result, order: result.map((_, i) => i).sort((a, b) => result[a] - result[b])}
+                }
+                // the spots while a tile is dragged: the others already make room for it
+                readonly property var shownSpots: dragging && draggedIndex < spots.length ? arranged(draggedIndex, nearestSpot).spots : spots
+
+                // The dragged tile goes to the spot. The order the folders are in after that is
+                // the show's season order from then on (SeasonOrder), unless it is the same as before.
+                function drop(index: int, spot: int) : void {
+                    const title = root.currentTitle
+                    const result = arranged(index, spot)
+                    const reordered = result.order.some((season, place) => season !== place)
                     settling = true
                     settled.restart()
                     draggedIndex = -1
-                    tileSpots.save(root.currentTitle, changed)
+                    // (in the order they are in now, so that folders one after the other need no remembering)
+                    const inOrder = {path: title.path, seasons: result.order.map(season => title.seasons[season])}
+                    tileSpots.save(inOrder, result.order.map(season => result.spots[season]))
+                    if (reordered || SeasonOrder.orders[title.path] !== undefined) {
+                        tileSpots.followOrder(inOrder)
+                        SeasonOrder.setOrder(title.path, inOrder.seasons.map(season => root.seasonKey(title, season)))
+                    }
                 }
 
                 Timer {
@@ -2312,7 +2342,7 @@ Item {
                         required property var modelData
                         required property int index
 
-                        readonly property int spot: seasonsGrid.spots[index] ?? index
+                        readonly property int spot: seasonsGrid.shownSpots[index] ?? index
                         readonly property bool dragged: seasonsGrid.draggedIndex === index
 
                         tileWidth: seasonsGrid.tileWidth
@@ -2324,14 +2354,14 @@ Item {
                         z: dragged ? 2 : 1
 
                         Behavior on x {
-                            enabled: seasonsGrid.settling && !seasonTile.dragged
+                            enabled: (seasonsGrid.settling || seasonsGrid.dragging) && !seasonTile.dragged
                             NumberAnimation {
                                 duration: Kirigami.Units.longDuration
                                 easing.type: Easing.OutCubic
                             }
                         }
                         Behavior on y {
-                            enabled: seasonsGrid.settling && !seasonTile.dragged
+                            enabled: (seasonsGrid.settling || seasonsGrid.dragging) && !seasonTile.dragged
                             NumberAnimation {
                                 duration: Kirigami.Units.longDuration
                                 easing.type: Easing.OutCubic
@@ -2551,12 +2581,16 @@ Item {
             onTriggered: removeDialog.openFor(tileMenu.item)
         }
         MenuItem {
-            text: "Reset position"
+            text: "Reset to default order"
             icon.name: "edit-reset"
             // the season tiles of a show can be moved: back to season order
             visible: tileMenu.item !== null && tileMenu.item.movable === true
             height: visible ? implicitHeight : 0
-            onTriggered: tileSpots.reset(root.currentTitle.path)
+            onTriggered: {
+                const path = root.currentTitle.path
+                tileSpots.reset(path)
+                SeasonOrder.reset(path)
+            }
         }
     }
 
@@ -2565,11 +2599,13 @@ Item {
         id: rowMenu
 
         MenuItem {
-            text: "Reset position"
+            text: "Reset to default order"
             icon.name: "edit-reset"
             onTriggered: {
                 if (root.currentTitle !== null) {
-                    tileSpots.reset(root.currentTitle.path)
+                    const path = root.currentTitle.path
+                    tileSpots.reset(path)
+                    SeasonOrder.reset(path)
                 }
             }
         }
@@ -2727,6 +2763,28 @@ Item {
                 changed[title.path] = bySeason
             }
             store(changed)
+        }
+
+        // The show's seasons were dragged into the order of title.seasons in this layout. What
+        // the other layout remembers for the show keeps its spots, with the seasons on them
+        // in that same order.
+        function followOrder(title: var) : void {
+            const other = otherShows[title.path]
+            if (!other || typeof other !== "object") {
+                return
+            }
+            const placed = title.seasons.map(season => root.seasonKey(title, season))
+                                        .filter(season => Number.isInteger(other[season]))
+            const places = placed.map(season => other[season]).sort((a, b) => a - b)
+            const changed = Object.assign({}, otherShows)
+            changed[title.path] = Object.assign({}, other)
+            placed.forEach((season, index) => changed[title.path][season] = places[index])
+            if (four) {
+                spotSettings.gridSpots = JSON.stringify(changed)
+            } else {
+                spotSettings.gridSpots4 = JSON.stringify(changed)
+            }
+            spotSettings.sync()
         }
 
         // back in season order, in both layouts

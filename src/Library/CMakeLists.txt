@@ -84,6 +84,8 @@ qt_add_qml_module(library
         watchhistory.cpp
         hiddenstore.h
         hiddenstore.cpp
+        seasonorder.h
+        seasonorder.cpp
         presetstore.h
         presetstore.cpp
         presetequip.h

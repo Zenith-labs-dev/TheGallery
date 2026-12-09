@@ -405,6 +405,8 @@ ApplicationWindow {
 
         playlistsManager: playlist.manager
         enabled: !appWindow.libraryOpen
+        // an episode of the open show (null for any other file)
+        libraryEpisode: libraryView.adjacentEpisode(mpv.currentUrl.toString(), 1) !== null
 
         width: appWindow.contentItem.width
         height: appWindow.isFullScreen()
