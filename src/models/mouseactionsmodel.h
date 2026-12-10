@@ -104,9 +104,9 @@ private:
     KSharedConfig::Ptr m_config;
     // clang-format off
     const QMap<QString, QString> m_defaultKeys{
-        // click pauses, double-click toggles full screen, right-click opens the menu,
-        // the wheel changes the volume, Ctrl + wheel the subtitle size
-        {u"Left"_s,               u"playPauseAction"_s},
+        // a click does nothing (it only gives the player the keyboard), double-click toggles
+        // full screen, right-click opens the menu, the wheel changes the volume, Ctrl + wheel
+        // the subtitle size
         {u"Leftx2"_s,             u"toggleFullscreenAction"_s},
         {u"Right"_s,              u"openContextMenuAction"_s},
         {u"ScrollUp"_s,           u"volumeUpAction"_s},

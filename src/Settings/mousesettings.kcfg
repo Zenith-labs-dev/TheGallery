@@ -12,7 +12,7 @@
   <kcfgfile name="thegallery/thegallery.conf" />
   <group name="Mouse">
     <entry name="Left" type="String">
-      <default>playPauseAction</default>
+      <default></default>
     </entry>
     <entry name="Leftx2" type="String">
       <default>toggleFullscreenAction</default>

@@ -212,6 +212,9 @@ ApplicationWindow {
         appWindow.libraryOpen = false
         if (appWindow.tvMode) {
             appWindow.showOnTv()
+            // the keyboard goes to the player, also when it was already open on the TV:
+            // it stayed with the library then, and Space did nothing
+            appWindow.requestActivate()
             if (!mpv.isReady) {
                 // (the player can't show video before its window has: it plays as soon as it is ready)
                 appWindow.pendingTvPath = path
@@ -548,13 +551,15 @@ ApplicationWindow {
         }
     }
 
-    // "Skip Intro" / "Next Episode" in the bottom right of the video, above the play bar
-    // when that is showing over the video (full screen)
+    // "Skip Intro" / "Next Episode" in the bottom right of the video, above the play bar.
+    // Where that shows over the video (full screen, or the floating bar) its room is always
+    // kept free, also while it is hidden: the button must not move when the bar comes and goes,
+    // or it gets away from the mouse.
     SkipButton {
         id: skipButton
 
         readonly property int margin: Kirigami.Units.gridUnit * 2
-        readonly property bool barOverVideo: appWindow.isFullScreen() && footerItem.footerState === "visible"
+        readonly property bool barOverVideo: appWindow.isFullScreen() || footerItem.isFloating
 
         m_mpv: mpv
         x: mpv.x + mpv.width - width - margin
