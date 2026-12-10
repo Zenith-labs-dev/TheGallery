@@ -52,6 +52,7 @@ qt_add_qml_module(library
         LibrarySetup.qml
         FolderKindDialog.qml
         MovieDetailPage.qml
+        PageFade.qml
         MoviesInDialog.qml
         GetMoreDialog.qml
         Shop.qml

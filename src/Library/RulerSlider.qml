@@ -28,6 +28,12 @@ Item {
     property int from: 4
     property int to: 12
 
+    // how the number is written; one that is not written as a whole number can't be typed
+    property var textOf: count => String(count)
+    property bool typed: true
+    // once it was pressed, the arrow keys move it a step too
+    property bool arrowKeys: false
+
     // another number was picked: by dragging, with a button, with the wheel or typed
     signal chosen(int count)
 
@@ -35,7 +41,8 @@ Item {
     readonly property color ink: "#e6e6e6"            // its "menu text"
     readonly property int buttonSize: 16              // the − / + rings
     readonly property int buttonGap: 8                // ring to ruler
-    readonly property real stepWidth: 10.6            // from one tick to the next
+    property real stepWidth: 10.6                     // from one number to the next
+    property int tickEvery: 1                         // a tick every so many numbers
     readonly property int rowHeight: 24               // the ruler's row, where a press grabs it
     readonly property int tickHeight: 5
     readonly property int tallTickHeight: 9           // every 5th
@@ -69,6 +76,31 @@ Item {
         }
         root.wheelRest -= notches * 120
         root.pick(root.value + notches)
+    }
+
+    function takeKeys() : void {
+        if (root.arrowKeys) {
+            root.forceActiveFocus()
+        }
+    }
+
+    // the step of an arrow key, 0 for any other key
+    function keyStep(event: var) : int {
+        if (!root.arrowKeys || (event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier) {
+            return 0
+        }
+        return event.key === Qt.Key_Right || event.key === Qt.Key_Up ? 1
+             : event.key === Qt.Key_Left || event.key === Qt.Key_Down ? -1 : 0
+    }
+
+    // (the arrows are for the slider then, not for the window's shortcuts)
+    Keys.onShortcutOverride: event => event.accepted = root.keyStep(event) !== 0
+    Keys.onPressed: event => {
+        const step = root.keyStep(event)
+        event.accepted = step !== 0
+        if (step !== 0) {
+            root.pick(root.value + step)
+        }
     }
 
     // "−" or "+" in a small ring
@@ -114,7 +146,10 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.ArrowCursor
-            onPressed: button.stepped()
+            onPressed: {
+                root.takeKeys()
+                button.stepped()
+            }
         }
     }
 
@@ -146,18 +181,18 @@ Item {
         height: root.rowHeight
 
         Repeater {
-            model: root.steps + 1
+            model: Math.floor(root.steps / root.tickEvery) + 1
 
             Rectangle {
                 required property int index
 
                 readonly property int tall: index % 5 === 0 ? root.tallTickHeight : root.tickHeight
 
-                x: Math.round(root.trackWidth * index / root.steps)
+                x: Math.round(root.trackWidth * index * root.tickEvery / root.steps)
                 y: root.base - tall
                 width: 1
                 height: tall
-                color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, index <= root.at ? 1 : 70 / 255)
+                color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, index * root.tickEvery <= root.at ? 1 : 70 / 255)
             }
         }
 
@@ -184,7 +219,10 @@ Item {
                 root.pick(root.from + Math.round(along * root.steps))
             }
 
-            onPressed: mouse => follow(mouse.x)
+            onPressed: mouse => {
+                root.takeKeys()
+                follow(mouse.x)
+            }
             onPositionChanged: mouse => {
                 if (pressed) {
                     follow(mouse.x)
@@ -245,7 +283,7 @@ Item {
             id: sizeLabel
 
             visible: false
-            text: String(root.to)
+            text: root.textOf(root.to)
             font: numberLabel.font
         }
 
@@ -254,13 +292,14 @@ Item {
 
             anchors.centerIn: parent
             visible: !number.editing
-            text: String(root.value)
+            text: root.textOf(root.value)
             color: "#ffffff"
             font.pixelSize: 11
         }
 
         MouseArea {
             anchors.fill: parent
+            enabled: root.typed
             cursorShape: Qt.ArrowCursor
             onClicked: number.edit()
         }

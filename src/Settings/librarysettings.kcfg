@@ -23,6 +23,16 @@
     <entry name="Backdrop" type="String">
       <default>theater</default>
     </entry>
+    <!-- the pages of the library fade into each other -->
+    <entry name="PageTransitions" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- how long that takes, in milliseconds -->
+    <entry name="PageTransitionLength" type="Int">
+      <default>350</default>
+      <min>100</min>
+      <max>1000</max>
+    </entry>
     <!-- "No. 3" on the tab of the season folders -->
     <entry name="SeasonTabLabels" type="Bool">
       <default>true</default>

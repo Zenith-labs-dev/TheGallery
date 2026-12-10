@@ -104,14 +104,16 @@ Item {
         if (!title || !root.currentTitle || !root.navigationAllowed()) {
             return
         }
-        root.currentTitle = title
-        root.currentSeasonIndex = -1
+        pageFade.turn(() => {
+            root.currentTitle = title
+            root.currentSeasonIndex = -1
+        })
     }
     function arrowToSeason(season: var) : void {
         if (!season || !root.seasonArrows || !root.navigationAllowed()) {
             return
         }
-        root.currentSeasonIndex = season.seasonIndex
+        pageFade.turn(() => root.currentSeasonIndex = season.seasonIndex)
     }
     // ... and whether that was the player
     property bool eleganceFromPlayer: false
@@ -290,7 +292,7 @@ Item {
 
     function openMovie(movie: var) : void {
         if (root.navigationAllowed()) {
-            root.showMovie(movie)
+            pageFade.turn(() => root.showMovie(movie))
         }
     }
 
@@ -610,15 +612,15 @@ Item {
         if (!root.navigationAllowed()) {
             return
         }
-        if (title.isMovie) {
-            root.showMovie(title)
-            return
-        }
-        if (title.genre) {
-            root.currentGenrePath = title.path
-            return
-        }
-        root.currentTitle = title
+        pageFade.turn(() => {
+            if (title.isMovie) {
+                root.showMovie(title)
+            } else if (title.genre) {
+                root.currentGenrePath = title.path
+            } else {
+                root.currentTitle = title
+            }
+        })
     }
 
     // episodes of a season → season folders → category grid → home screen
@@ -675,6 +677,14 @@ Item {
         if (root.eleganceOpen) {
             return
         }
+        if (fromPlayer) {
+            root.showElegance(true)
+        } else {
+            pageFade.turn(() => root.showElegance(false))
+        }
+    }
+
+    function showElegance(fromPlayer: bool) : void {
         root.eleganceReturn = {
             category: root.currentCategoryPath,
             genre: root.currentGenrePath,
@@ -692,6 +702,14 @@ Item {
     }
 
     function closeElegance() : void {
+        if (root.eleganceFromPlayer) {
+            root.leaveElegance()
+        } else {
+            pageFade.turn(root.leaveElegance)
+        }
+    }
+
+    function leaveElegance() : void {
         const spot = root.eleganceReturn
         const fromPlayer = root.eleganceFromPlayer
         root.eleganceReturn = null
@@ -713,6 +731,13 @@ Item {
     }
 
     function goBack() : void {
+        if (root.homeShown) {
+            return
+        }
+        pageFade.turn(root.goUp)
+    }
+
+    function goUp() : void {
         // Always up one level, however one got here: a season → its show, a show → its
         // category, a category → the first page.
         if (root.eleganceOpen) {
@@ -1026,7 +1051,9 @@ Item {
         id: scrollToResume
 
         interval: 150
-        onTriggered: {
+        onTriggered: scroll()
+
+        function scroll() : void {
             const wantedPath = root.resumePath
             if (!root.currentTitle || wantedPath === "") {
                 return
@@ -1257,6 +1284,30 @@ Item {
                         // (kept inside the window)
                         property real shift: 0
 
+                        onClosed: {
+                            previewFade.stop()
+                            opacity = 1
+                        }
+
+                        SequentialAnimation {
+                            id: previewFade
+
+                            NumberAnimation {
+                                target: perRowPanel
+                                property: "opacity"
+                                to: 0
+                                duration: pageFade.length
+                                easing.type: Easing.InOutQuad
+                            }
+                            NumberAnimation {
+                                target: perRowPanel
+                                property: "opacity"
+                                to: 1
+                                duration: pageFade.length
+                                easing.type: Easing.InOutQuad
+                            }
+                        }
+
                         function openUnder() : void {
                             const left = perRowButton.mapToItem(root, 0, 0).x
                             shift = Math.min(0, root.width - Kirigami.Units.largeSpacing - left - implicitWidth)
@@ -1329,6 +1380,82 @@ Item {
                                         Tuning.setShowsRowSpacing(step)
                                     }
                                 }
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 1
+                                color: Qt.rgba(1, 1, 1, 0.16)
+                            }
+
+                            // "Page transitions": the fade between the pages (see PageFade),
+                            // one setting for the whole library
+                            Item {
+                                width: parent.width
+                                implicitWidth: transitionsLabel.implicitWidth + Kirigami.Units.largeSpacing * 2 + transitionsSwitch.implicitWidth
+                                implicitHeight: transitionsSwitch.implicitHeight
+
+                                Label {
+                                    id: transitionsLabel
+
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Page transitions"
+                                    color: "#c8c8c8"
+                                    font.pointSize: 9
+                                }
+
+                                Switch {
+                                    id: transitionsSwitch
+
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Accessible.name: transitionsLabel.text
+                                    checked: LibrarySettings.pageTransitions
+                                    onClicked: {
+                                        LibrarySettings.pageTransitions = checked
+                                        LibrarySettings.save()
+                                    }
+                                }
+                            }
+
+                            // 0.1 to 1 second in steps of 0.01, a tick is 0.05
+                            Row {
+                                anchors.right: parent.right
+                                spacing: 10
+                                enabled: LibrarySettings.pageTransitions
+
+                                Label {
+                                    y: speedSlider.y + (speedSlider.rowHeight - height) / 2
+                                    text: "Speed"
+                                    color: "#c8c8c8"
+                                    font.pointSize: 9
+                                    opacity: enabled ? 1 : 0.4
+                                }
+
+                                RulerSlider {
+                                    id: speedSlider
+
+                                    from: 10
+                                    to: 100
+                                    tickEvery: 5
+                                    stepWidth: 10.6 / 5
+                                    value: Math.round(LibrarySettings.pageTransitionLength / 10)
+                                    textOf: count => "%1 s".arg((count / 100).toFixed(2))
+                                    typed: false
+                                    arrowKeys: true
+                                    onChosen: count => {
+                                        LibrarySettings.pageTransitionLength = count * 10
+                                        LibrarySettings.save()
+                                    }
+                                }
+                            }
+
+                            // these settings fade out and in again, each as long as a page does
+                            Button {
+                                anchors.right: parent.right
+                                text: "Preview"
+                                enabled: LibrarySettings.pageTransitions
+                                onClicked: previewFade.restart()
                             }
                         }
                     }
@@ -1836,8 +1963,11 @@ Item {
 
                         function open() : void {
                             if (root.navigationAllowed()) {
-                                root.currentGenrePath = ""
-                                root.currentCategoryPath = modelData.path
+                                const path = modelData.path
+                                pageFade.turn(() => {
+                                    root.currentGenrePath = ""
+                                    root.currentCategoryPath = path
+                                })
                             }
                         }
 
@@ -1935,12 +2065,14 @@ Item {
                 for (const category of library.categories) {
                     const title = category.path === categoryPath ? category.titles.find(title => title.path === showPath) : undefined
                     if (title) {
-                        root.eleganceReturn = null
-                        root.eleganceFromPlayer = false
-                        root.eleganceOpen = false
-                        root.currentGenrePath = ""
-                        root.currentCategoryPath = categoryPath
-                        root.currentTitle = title
+                        pageFade.turn(() => {
+                            root.eleganceReturn = null
+                            root.eleganceFromPlayer = false
+                            root.eleganceOpen = false
+                            root.currentGenrePath = ""
+                            root.currentCategoryPath = categoryPath
+                            root.currentTitle = title
+                        })
                         return
                     }
                 }
@@ -2438,7 +2570,8 @@ Item {
 
                         onActivated: {
                             if (root.navigationAllowed()) {
-                                root.currentSeasonIndex = seasonTile.index
+                                const index = seasonTile.index
+                                pageFade.turn(() => root.currentSeasonIndex = index)
                             }
                         }
                         onContextMenuRequested: {
@@ -3144,6 +3277,23 @@ Item {
         onContextMenuRequested: {
             tileMenu.item = root.movieMenuItem(root.detailMovie)
             tileMenu.popup()
+        }
+    }
+
+    // moving between the pages: the one that is left fades out while the other fades in
+    PageFade {
+        id: pageFade
+
+        anchors.fill: parent
+        page: root
+        on: LibrarySettings.pageTransitions
+        length: LibrarySettings.pageTransitionLength
+        // (the page is scrolled before it is seen, not while it fades in)
+        onCovered: {
+            if (scrollToResume.running) {
+                scrollToResume.stop()
+                scrollToResume.scroll()
+            }
         }
     }
 
