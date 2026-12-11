@@ -169,6 +169,14 @@ Item {
     property int currentSeasonIndex: -1
     readonly property bool multiSeason: root.hasSeasonFolders(currentTitle)
     readonly property bool seasonFoldersShown: multiSeason && currentSeasonIndex < 0
+    // The category of YouTube videos is open (by the name of its folder): its shows are folders
+    // with the icon they have in the file manager, on a page like that of a show's season
+    // folders. Never posters.
+    readonly property bool inYouTube: currentCategory !== null && !moviesShown
+        && [currentCategory.name, currentCategory.path.split("/").pop()].some(name => name.toLowerCase().replace(/[^a-z]/g, "").includes("youtube"))
+    readonly property bool youTubeShown: inYouTube && currentTitle === null
+    // a page of folders is open: the season folders of a show, or the YouTube videos
+    readonly property bool folderPageShown: seasonFoldersShown || youTubeShown
     // the seasons whose episodes are listed: the opened one, or the only one of a single-season show
     // a collection of movies ("Kill Bill") is open: its movies are shown as posters
     readonly property bool collectionShown: currentTitle !== null && currentTitle.collection === true
@@ -841,7 +849,8 @@ Item {
     // is on is kept apart (under key), so switching the preset off shows what the show had
     // before. A show that was never set: 5 in a row.
     readonly property var seasonLayout: {
-        const title = root.currentTitle
+        // (the page of YouTube folders has one too)
+        const title = root.currentTitle ?? (root.youTubeShown ? root.currentCategory : null)
         if (!title || root.presetRevision < 0) {
             return {columns: 5, size: Tuning.seasonFolderDefault, rows: Tuning.rowSpacingDefault, key: ""}
         }
@@ -1206,7 +1215,7 @@ Item {
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 2
                     // the controls come right after the title, what is left of the bar is after them
                     // (in a very narrow window it is cut short, the controls come first)
-                    Layout.maximumWidth: root.seasonFoldersShown
+                    Layout.maximumWidth: root.folderPageShown
                                          ? root.width * (libraryToolBar.narrow ? (root.showPageShown ? 0.07 : 0.15) : 0.6)
                                          : root.width * 0.4
                 }
@@ -1223,9 +1232,9 @@ Item {
                     BarDragArea { key: "perRow"; bar: topBar }
 
                     // a category's grid (or a movie collection's), or a page of episodes
-                    readonly property bool shows: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null)
+                    readonly property bool shows: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null && !root.youTubeShown)
                     readonly property bool episodes: root.currentTitle !== null && !root.seasonFoldersShown && !root.collectionShown
-                    readonly property bool folders: root.seasonFoldersShown
+                    readonly property bool folders: root.folderPageShown
                     readonly property string name: folders ? "Folder size"
                                                            : episodes ? "Episodes per row" : (root.moviesShown ? "Movies per row" : "Shows per row")
 
@@ -1468,7 +1477,7 @@ Item {
                     value: root.seasonLayout.columns
                     onChosen: count => root.setSeasonLayout("columns", count)
                     compact: libraryToolBar.width < Kirigami.Units.gridUnit * 64
-                    visible: root.seasonFoldersShown
+                    visible: root.folderPageShown
                     Layout.minimumWidth: implicitWidth
                     Layout.leftMargin: libraryToolBar.narrow ? 0 : Kirigami.Units.largeSpacing
                 }
@@ -2083,7 +2092,7 @@ Item {
         ScrollView {
             id: categoryView
 
-            visible: root.currentTitle === null && root.currentCategory !== null
+            visible: root.currentTitle === null && root.currentCategory !== null && !root.youTubeShown
             contentWidth: availableWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -2111,7 +2120,7 @@ Item {
                          : Math.max(1, Math.floor((innerWidth + columnSpacing) / (posterWidth + columnSpacing)))
 
                 Repeater {
-                    model: root.gridTitles
+                    model: root.youTubeShown ? [] : root.gridTitles
 
                     // a show or a movie as its poster; a genre or a collection of movies as a folder
                     Item {
@@ -2261,7 +2270,7 @@ Item {
         ScrollView {
             id: seasonFoldersView
 
-            visible: root.seasonFoldersShown
+            visible: root.folderPageShown
             contentWidth: availableWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -2269,7 +2278,31 @@ Item {
             Item {
                 id: seasonsGrid
 
-                readonly property var seasons: root.seasonFoldersShown && root.currentTitle ? root.currentTitle.seasons : []
+                // (or the folders of the YouTube videos: they are in the order of the drive and stay there)
+                readonly property var seasons: root.youTubeShown ? root.gridTitles
+                                             : root.seasonFoldersShown && root.currentTitle ? root.currentTitle.seasons : []
+                // { icon, tab } of one of them
+                function pictureOf(folder: var) : var {
+                    if (!root.youTubeShown) {
+                        return root.seasonPicture(folder)
+                    }
+                    // (a video that is in no folder has the plain folder)
+                    return {icon: folder.isMovie ? "" : library.folderIcon(folder.path), tab: {}}
+                }
+                // The page of the YouTube folders and that of a show's seasons are the same view:
+                // a show starts at its top, and back on the other page it is where it was.
+                property real youTubeY: 0
+                Connections {
+                    target: root
+                    function onYouTubeShownChanged() {
+                        const page = seasonFoldersView.contentItem
+                        if (root.youTubeShown) {
+                            Qt.callLater(() => page.contentY = Math.min(seasonsGrid.youTubeY, Math.max(0, seasonsGrid.height - page.height)))
+                        } else {
+                            page.contentY = 0
+                        }
+                    }
+                }
                 // the name and the number of episodes under a folder
                 readonly property real textHeight: Tuning.values.seasonTitleGap + nameMetrics.height + countMetrics.height
                 // A name that is too long for one line goes on to a second. The folders and the
@@ -2309,7 +2342,7 @@ Item {
                 Binding {
                     target: backdrop
                     property: "pullBack"
-                    value: root.seasonFoldersShown ? seasonsGrid.curtainNormal - seasonsGrid.curtainShown : 0
+                    value: root.folderPageShown ? seasonsGrid.curtainNormal - seasonsGrid.curtainShown : 0
                 }
                 // height of a season tile (a folder is as high as it is wide)
                 readonly property real tileHeight: tileWidth + textHeight
@@ -2328,7 +2361,7 @@ Item {
                 }
 
                 // the spot of each season (spots are numbered row by row from the top left)
-                readonly property var spots: root.seasonFoldersShown ? tileSpots.spotsFor(root.currentTitle) : []
+                readonly property var spots: root.youTubeShown ? seasons.map((_, index) => index) : root.seasonFoldersShown ? tileSpots.spotsFor(root.currentTitle) : []
                 // rows of spots: those of a page, more for a show with more seasons than fit on it
                 readonly property int rows: Math.max(root.loneSpotRows, Math.ceil(Math.max(seasons.length, Math.max(...spots, 0) + 1) / root.loneSpotColumns))
                 readonly property int spotCount: root.loneSpotColumns * rows
@@ -2368,7 +2401,7 @@ Item {
                     }
                     let least = 1
                     for (const season of seasons) {
-                        const icon = root.seasonPicture(season).icon
+                        const icon = pictureOf(season).icon
                         least = Math.min(least, icon ? PresetStore.clearTopOf(icon) : 0)
                     }
                     return least * Math.max(0, tileWidth - Kirigami.Units.largeSpacing * 2)
@@ -2475,6 +2508,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.RightButton
+                    enabled: !root.youTubeShown
                     onClicked: rowMenu.popup()
                 }
 
@@ -2538,20 +2572,22 @@ Item {
                         name: modelData.name !== "" ? modelData.name : root.currentTitleName
                         // the preset's picture if the show uses one, else the folder's own
                         readonly property var shownPicture: {
-                            return root.seasonPicture(modelData)
+                            return seasonsGrid.pictureOf(modelData)
                         }
 
                         icon: shownPicture.icon
-                        episodeCount: modelData.episodes.length
-                        current: index === root.resumeSeasonIndex
-                        playing: root.currentTitle !== null && root.nowPlayingLit[root.currentTitle.path + "#" + index] === true
+                        // (a show among the YouTube videos knows its number, a season has its episodes)
+                        episodeCount: modelData.episodeCount ?? modelData.episodes?.length ?? 0
+                        current: !root.youTubeShown && index === root.resumeSeasonIndex
+                        playing: root.youTubeShown ? root.nowPlayingLit[modelData.path] === true
+                               : root.currentTitle !== null && root.nowPlayingLit[root.currentTitle.path + "#" + index] === true
                         tabLabel: root.hasTabLabels(root.currentTitle) ? root.tabLabelOf(modelData) : ""
                         // the colour the preset in use gives its labels
                         tabLabelColor: root.presetRevision >= 0 && root.currentTitle
                                        ? PresetStore.labelColorFor(root.currentTitle.path) : "gold"
                         tab: shownPicture.tab
 
-                        draggable: true
+                        draggable: !root.youTubeShown
                         onDragStarted: {
                             seasonsGrid.settling = false
                             seasonsGrid.dragStart = Qt.point(seasonTile.x, seasonTile.y)
@@ -2569,13 +2605,22 @@ Item {
                         onDragEnded: seasonsGrid.drop(seasonTile.index, seasonsGrid.nearestSpot)
 
                         onActivated: {
-                            if (root.navigationAllowed()) {
+                            if (root.youTubeShown) {
+                                seasonsGrid.youTubeY = seasonFoldersView.contentItem.contentY
+                                root.openTitle(seasonTile.modelData)
+                            } else if (root.navigationAllowed()) {
                                 const index = seasonTile.index
                                 pageFade.turn(() => root.currentSeasonIndex = index)
                             }
                         }
                         onContextMenuRequested: {
-                            tileMenu.item = {
+                            tileMenu.item = root.youTubeShown ? {
+                                path: seasonTile.modelData.path,
+                                name: seasonTile.name,
+                                poster: false,
+                                kind: "Show",
+                                where: root.whereText(),
+                            } : {
                                 path: root.seasonKey(root.currentTitle, seasonTile.modelData),
                                 name: seasonTile.name,
                                 poster: false,
@@ -3267,7 +3312,7 @@ Item {
         fileYear: root.detailMovie ? (root.detailMovie.year ?? "") : ""
         poster: {
             posters.revision
-            return root.detailMovie ? posters.posterFor(root.detailMovie.path) : ""
+            return root.detailMovie && !root.inYouTube ? posters.posterFor(root.detailMovie.path) : ""
         }
         progress: root.detailProgress
         position: root.detailPosition

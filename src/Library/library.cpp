@@ -840,6 +840,11 @@ QVariantList scanMovies(const QString &folderPath)
 }
 }
 
+QString Library::folderIcon(const QString &folderPath)
+{
+    return categoryIcon(folderPath);
+}
+
 QVariantMap Library::folderTab(const QString &iconUrl)
 {
     return tabOfFolderIcon(iconUrl);

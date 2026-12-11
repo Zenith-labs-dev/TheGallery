@@ -50,6 +50,10 @@ public:
     QStringList missingFolders() const;
     int titleCount() const;
 
+    // The custom icon the user gave a folder in the file manager (a url), empty if it has none.
+    Q_INVOKABLE
+    static QString folderIcon(const QString &folderPath);
+
     // Where the tab of the folder icon at iconUrl is, for the label drawn on it:
     // { x, y, width, height, stripWidth } as fractions of the picture, empty if it has none.
     static QVariantMap folderTab(const QString &iconUrl);
