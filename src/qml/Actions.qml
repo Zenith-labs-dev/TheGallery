@@ -164,6 +164,9 @@ Item {
 
         function onExitFullscreenAction() {
             const mainWindow = root.Window.window as Main
+            if (mainWindow.cancelNextEpisodeCountdown()) {
+                return
+            }
             mainWindow.exitFullscreen()
         }
 

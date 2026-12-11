@@ -262,6 +262,15 @@ ApplicationWindow {
         }
     }
 
+    // Esc while "Next Episode" counts down only stops that. False when it wasn't counting.
+    function cancelNextEpisodeCountdown() : bool {
+        if (!skipButton.counting) {
+            return false
+        }
+        skipButton.cancelCountdown()
+        return true
+    }
+
     function exitFullscreen() : void {
         if (appWindow.previousVisibility === Window.Maximized) {
             appWindow.show()
@@ -574,6 +583,8 @@ ApplicationWindow {
         hasNextEpisode: !!libraryView.adjacentEpisode(mpv.currentUrl.toString(), 1)
         movie: appWindow.playingMovie !== null
         movieCategory: appWindow.playingMovie !== null ? appWindow.playingMovie.category : ""
+        playsOn: PlaylistSettings.playbackBehavior !== "StopAfterItem"
+        busy: markIntroPanel.active || ((settingsLoader.item as Window)?.visible ?? false)
 
         onSkipCredits: function(creditsEnd) {
             // the credits were reached: the episode counts as watched before the next one starts

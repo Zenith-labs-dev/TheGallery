@@ -23,6 +23,10 @@ import org.kde.haruna.library
 // "OP") in the first half, and one named like the credits ("Credits", "Ending", "ED", "Outro")
 // in the second half. The button shows for as long as the playback position is inside such a
 // chapter, also after seeking into the middle of it, whether the play bar is showing or not.
+//
+// "Next Episode" counts down when it appears and then plays the next episode by itself. The
+// countdown waits while the video is paused, a menu is open or busy is set; seeking back ends it,
+// and the "×" next to it (or Esc) ends it for the rest of the episode. The button stays.
 Button {
     id: root
 
@@ -48,6 +52,78 @@ Button {
     property bool movie: false
     property string movieCategory: ""
 
+    // the countdown of "Next Episode"
+    readonly property real countdownSeconds: 6
+    // seconds left, 0 when it isn't counting
+    property real countdown: 0
+    readonly property bool counting: countdown > 0
+    // it was ended with "×" or Esc: not again in this episode
+    property bool countdownCancelled: false
+    // something else is being done (marking the credits, the settings are open): the countdown waits
+    property bool busy: false
+    // false when playback is to stop after this episode: the button is there, but doesn't count
+    property bool playsOn: true
+    readonly property bool nextOffered: inCredits && hasNextEpisode && !movie
+    // the ranges are being looked up again, they are gone for a moment
+    property bool findingRanges: false
+    property real lastPosition: 0
+
+    function cancelCountdown() : void {
+        root.countdownCancelled = true
+        root.countdown = 0
+    }
+
+    function updateCountdown() : void {
+        root.countdown = root.nextOffered && root.playsOn && !root.countdownCancelled ? root.countdownSeconds : 0
+    }
+
+    onNextOfferedChanged: {
+        if (!root.findingRanges) {
+            root.updateCountdown()
+        }
+    }
+
+    // (chosen while it counts)
+    onPlaysOnChanged: {
+        if (!root.playsOn) {
+            root.countdown = 0
+        }
+    }
+
+    onPositionChanged: {
+        // seeking back: the credits are being watched
+        if (root.counting && root.position < root.lastPosition - 0.5) {
+            root.countdown = 0
+        }
+        root.lastPosition = root.position
+    }
+
+    Timer {
+        id: countdownTimer
+
+        property double lastTick: 0
+
+        interval: 50
+        repeat: true
+        running: root.counting
+        onRunningChanged: lastTick = Date.now()
+        onTriggered: {
+            const now = Date.now()
+            // (a moment in which the app was held up doesn't count)
+            const elapsed = Math.max(0, Math.min(0.25, (now - lastTick) / 1000))
+            lastTick = now
+            if (!root.enabled || root.busy || root.m_mpv.playbackState !== MpvItem.PlaybackState.Playing
+                    || HarunaApp.isPopupOpen(root.Overlay.overlay)) {
+                return
+            }
+            if (root.countdown > elapsed) {
+                root.countdown -= elapsed
+            } else {
+                root.click()
+            }
+        }
+    }
+
     // What the chapter names don't give is taken from the comparison of the season's audio
     // (or the intro marked by hand), see IntroStore.
     function useAudioRanges() : void {
@@ -67,10 +143,16 @@ Button {
     }
 
     function findRanges() : void {
+        const wasOffered = root.nextOffered
+        root.findingRanges = true
         root.intro = null
         root.credits = null
         root.findChapterRanges()
         root.useAudioRanges()
+        root.findingRanges = false
+        if (root.nextOffered !== wasOffered) {
+            root.updateCountdown()
+        }
     }
 
     function findChapterRanges() : void {
@@ -110,6 +192,8 @@ Button {
     text: root.inCredits
           ? (root.movie
              ? KI18n.i18nc("@action:button shown when the end credits of a movie start: go back to the movies; %1 is the name of the folder of movies", "Back to %1", root.movieCategory)
+             : root.counting
+             ? KI18n.i18nc("@action:button counts down the seconds until the next episode plays by itself", "Next episode in %1…", Math.ceil(root.countdown))
              : root.hasNextEpisode
              ? KI18n.i18nc("@action:button shown when the end credits start: play the next episode", "Next Episode")
              : KI18n.i18nc("@action:button shown when the end credits of a show's last episode start: go back to the show's page", "Back to show"))
@@ -122,6 +206,8 @@ Button {
         text: root.text
         color: "#ffffff"
         font.bold: true
+        // (digits of the same width: the button keeps its size while it counts)
+        font.features: {"tnum": 1}
         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
@@ -133,9 +219,72 @@ Button {
         radius: Kirigami.Units.cornerRadius
         border.width: 2
         border.color: root.hovered ? "#ffffff" : "#787878"
+
+        // fills up while it counts down
+        Rectangle {
+            x: parent.border.width
+            y: parent.border.width
+            width: (parent.width - 2 * x) * (1 - root.countdown / root.countdownSeconds)
+            height: parent.height - 2 * y
+            radius: Math.max(0, parent.radius - parent.border.width)
+            color: "#5a5a5a"
+            visible: root.counting
+        }
+    }
+
+    // "×": the credits play on, the button stays where it is
+    Button {
+        id: cancelButton
+
+        // how far it was from the right edge when it was clicked
+        property real clickedOffset: 0
+
+        x: secondClickTimer.running ? parent.width - clickedOffset : -width - Kirigami.Units.smallSpacing
+        width: height
+        height: parent.height
+        // It stays there unseen for the second click of a double-click, which would otherwise
+        // be one on the video.
+        visible: root.counting || secondClickTimer.running
+        opacity: root.counting ? 1 : 0
+        focusPolicy: Qt.NoFocus
+        text: KI18n.i18nc("@info:tooltip don't play the next episode by itself", "Watch credits")
+
+        ToolTip.text: text
+        ToolTip.visible: hovered && root.counting
+        ToolTip.delay: Kirigami.Units.toolTipDelay
+
+        contentItem: Label {
+            text: "×"
+            color: "#ffffff"
+            font.bold: true
+            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            color: Qt.alpha("#0f0f0f", cancelButton.down ? 1.0 : 0.85)
+            radius: Kirigami.Units.cornerRadius
+            border.width: 2
+            border.color: cancelButton.hovered ? "#ffffff" : "#787878"
+        }
+
+        onClicked: {
+            if (root.counting) {
+                clickedOffset = parent.width - x
+                secondClickTimer.restart()
+                root.cancelCountdown()
+            }
+        }
+
+        Timer {
+            id: secondClickTimer
+
+            interval: Application.styleHints.mouseDoubleClickInterval
+        }
     }
 
     onClicked: {
+        root.countdown = 0
         if (root.inCredits) {
             root.skipCredits(root.credits.end)
         } else if (root.inIntro) {
@@ -160,6 +309,15 @@ Button {
         function onFileStarted() {
             root.intro = null
             root.credits = null
+            root.countdown = 0
+            root.countdownCancelled = false
+        }
+        // another file, or this one is at its end (which plays the next one itself)
+        function onCurrentUrlChanged() {
+            root.countdown = 0
+        }
+        function onEofReached() {
+            root.countdown = 0
         }
         function onFinishedLoadingChanged() {
             findTimer.restart()

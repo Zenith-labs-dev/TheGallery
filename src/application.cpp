@@ -7,6 +7,8 @@
 
 #include "application.h"
 
+#include <algorithm>
+
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QCursor>
@@ -119,6 +121,26 @@ Application::~Application() = default;
 bool Application::actionsEnabled()
 {
     return m_actionsEnabled;
+}
+
+bool Application::isPopupOpen(QQuickItem *overlay) const
+{
+    // popups that are a window of their own
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (const auto *window : windows) {
+        if (window->isVisible() && window->type() == Qt::Popup) {
+            return true;
+        }
+    }
+    if (overlay == nullptr) {
+        return false;
+    }
+    // the others are in the overlay, each in an item that belongs to the popup
+    const auto items = overlay->childItems();
+    return std::any_of(items.cbegin(), items.cend(), [](const QQuickItem *item) {
+        const auto *popup = item->parent();
+        return item->isVisible() && popup != nullptr && popup->inherits("QQuickPopup") && !popup->inherits("QQuickToolTip");
+    });
 }
 
 void Application::setActionsEnabled(bool enable)
