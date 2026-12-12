@@ -24,6 +24,9 @@ Row {
     property bool collapsed: false
     property bool tiny: false
 
+    // how large it is drawn: 1 as it was made, larger with a taller top bar
+    property real zoom: 1
+
     signal saveRequested()
     // the show is to be equipped with the preset that is picked: its episodes copied into its season folders
     signal equipRequested(packId: string, packLabel: string)
@@ -47,39 +50,39 @@ Row {
     readonly property var picked: state.packs.find(pack => pack.id === state.pack) ?? null
     readonly property bool on: state.on
 
-    spacing: root.compact ? 7 : 10
-    height: 24
+    spacing: Math.round((root.compact ? 7 : 10) * root.zoom)
+    height: Math.round(24 * root.zoom)
 
     Label {
         visible: root.hasPresets && !root.collapsed && !(root.compact && root.state.packs.length > 1)
         anchors.verticalCenter: parent.verticalCenter
         text: "Preset"
         color: "#c8c8c8"
-        font.pointSize: 9
+        font.pointSize: 9 * root.zoom
     }
 
     // on: the show and its seasons use the preset's pictures; off: what they showed before
     Item {
         visible: root.hasPresets && !root.collapsed
         anchors.verticalCenter: parent.verticalCenter
-        width: 30
-        height: 16
+        width: Math.round(30 * root.zoom)
+        height: Math.round(16 * root.zoom)
 
         Rectangle {
             anchors.fill: parent
             radius: height / 2
             color: switchMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-            border.width: 1.2
+            border.width: 1.2 * root.zoom
             border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, root.on ? 1 : 120 / 255)
             antialiasing: true
         }
 
         Rectangle {
-            x: root.on ? parent.width - width - 3 : 3
+            x: root.on ? parent.width - width - Math.round(3 * root.zoom) : Math.round(3 * root.zoom)
             anchors.verticalCenter: parent.verticalCenter
-            width: 10
-            height: 10
-            radius: 5
+            width: Math.round(10 * root.zoom)
+            height: width
+            radius: width / 2
             color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, root.on ? 1 : 120 / 255)
             antialiasing: true
 
@@ -92,7 +95,7 @@ Row {
             id: switchMouseArea
 
             anchors.fill: parent
-            anchors.margins: -4
+            anchors.margins: -Math.round(4 * root.zoom)
             hoverEnabled: true
             cursorShape: Qt.ArrowCursor
             onClicked: PresetStore.setOn(root.path, root.name, !root.on)
@@ -105,11 +108,11 @@ Row {
 
         visible: root.picked !== null && !root.collapsed && root.state.packs.length === 1
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, root.compact ? 186 : 340)
+        width: Math.min(implicitWidth, (root.compact ? 186 : 340) * root.zoom)
         text: root.picked ? root.picked.title : ""
         textFormat: Text.PlainText
         color: root.ink
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * root.zoom)
         elide: Text.ElideRight
 
         HoverHandler {
@@ -129,32 +132,32 @@ Row {
 
         visible: root.state.packs.length > 1 && !root.collapsed
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(pickedLabel.implicitWidth, root.compact ? 112 : 280) + 22
-        height: 18
+        width: Math.min(pickedLabel.implicitWidth, (root.compact ? 112 : 280) * root.zoom) + Math.round(22 * root.zoom)
+        height: Math.round(18 * root.zoom)
         color: pickerMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-        border.width: 1
+        border.width: Math.round(1 * root.zoom)
         border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 185 / 255)
 
         Label {
             id: pickedLabel
 
-            x: 6
-            width: parent.width - 22
+            x: Math.round(6 * root.zoom)
+            width: parent.width - Math.round(22 * root.zoom)
             anchors.verticalCenter: parent.verticalCenter
             text: picker.picked ? picker.picked.label : ""
             textFormat: Text.PlainText
             color: root.ink
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * root.zoom)
             elide: Text.ElideRight
         }
 
         Label {
             anchors.right: parent.right
-            anchors.rightMargin: 5
+            anchors.rightMargin: Math.round(5 * root.zoom)
             anchors.verticalCenter: parent.verticalCenter
             text: "▾"
             color: root.ink
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * root.zoom)
         }
 
         MouseArea {
@@ -188,10 +191,10 @@ Row {
     Rectangle {
         visible: root.canEquip && !root.collapsed
         anchors.verticalCenter: parent.verticalCenter
-        width: equipLabel.implicitWidth + 16
-        height: 18
+        width: equipLabel.implicitWidth + Math.round(16 * root.zoom)
+        height: Math.round(18 * root.zoom)
         color: equipMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-        border.width: 1
+        border.width: Math.round(1 * root.zoom)
         border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 185 / 255)
 
         Label {
@@ -200,7 +203,7 @@ Row {
             anchors.centerIn: parent
             text: "Equip"
             color: root.ink
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * root.zoom)
         }
 
         MouseArea {
@@ -217,10 +220,10 @@ Row {
     Rectangle {
         visible: !root.collapsed
         anchors.verticalCenter: parent.verticalCenter
-        width: saveLabel.implicitWidth + 16
-        height: 18
+        width: saveLabel.implicitWidth + Math.round(16 * root.zoom)
+        height: Math.round(18 * root.zoom)
         color: saveMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-        border.width: 1
+        border.width: Math.round(1 * root.zoom)
         border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 185 / 255)
 
         Label {
@@ -229,7 +232,7 @@ Row {
             anchors.centerIn: parent
             text: root.compact && root.hasPresets ? "Save" : "Save as preset"
             color: root.ink
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * root.zoom)
         }
 
         MouseArea {
@@ -248,11 +251,11 @@ Row {
 
         visible: root.collapsed
         anchors.verticalCenter: parent.verticalCenter
-        width: root.tiny ? 20 : menuLabel.implicitWidth + 16
-        height: 18
+        width: root.tiny ? Math.round(20 * root.zoom) : menuLabel.implicitWidth + Math.round(16 * root.zoom)
+        height: Math.round(18 * root.zoom)
         color: root.on ? root.ink
                        : menuMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-        border.width: 1
+        border.width: Math.round(1 * root.zoom)
         border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 185 / 255)
 
         Label {
@@ -261,7 +264,7 @@ Row {
             anchors.centerIn: parent
             text: root.tiny ? "▾" : "Preset ▾"
             color: root.on ? "#141414" : root.ink
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * root.zoom)
         }
 
         MouseArea {

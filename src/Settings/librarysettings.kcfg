@@ -33,6 +33,28 @@
       <min>100</min>
       <max>1000</max>
     </entry>
+    <!-- how tall the library's top bar is (dragged at its bottom edge), and with it everything
+         on it: 1 as it was made, up to 2.5 times that; one for every page -->
+    <entry name="HeaderZoom" type="Double">
+      <default>1.0</default>
+      <min>1.0</min>
+      <max>2.5</max>
+    </entry>
+    <!-- the tile under the mouse: a soft glow (false) or a thin white outline (true), chosen
+         for each kind of page: the home page, the grids of a library folder, a show's season
+         folders, the episodes -->
+    <entry name="HoverOutlineHome" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="HoverOutlineGrid" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="HoverOutlineFolders" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="HoverOutlineEpisodes" type="Bool">
+      <default>false</default>
+    </entry>
     <!-- "No. 3" on the tab of the season folders -->
     <entry name="SeasonTabLabels" type="Bool">
       <default>true</default>

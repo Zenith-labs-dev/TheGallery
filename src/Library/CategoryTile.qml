@@ -34,6 +34,9 @@ Item {
     // 0 to 1: the light behind the tile under the mouse. It comes quickly, and is gone at once when
     // the mouse leaves: never two of them at a time.
     property real hoverLight: 0
+    // how it looks: the soft glow, or a thin white outline (chosen per kind of page)
+    property bool hoverOutline: false
+    readonly property real glowLight: hoverOutline ? 0 : hoverLight
     Connections {
         target: mouseArea
         function onContainsMouseChanged() {
@@ -72,7 +75,7 @@ Item {
             anchors.margins: ofIcon ? Kirigami.Units.largeSpacing : 0
             source: ofIcon ? iconImage : collageShape
             roomBelow: Kirigami.Units.largeSpacing
-            shown: root.hoverLight
+            shown: root.glowLight
         }
 
         Rectangle {
@@ -159,6 +162,14 @@ Item {
                     }
                 }
             }
+        }
+
+        // (the other look of it: a thin white outline, around the icon in its own shape or around the collage)
+        HoverOutline {
+            anchors.fill: root.hasIcon ? iconImage : parent
+            source: root.hasIcon ? iconImage : null
+            cornerRadius: Kirigami.Units.cornerRadius
+            shown: root.hoverOutline ? root.hoverLight : 0
         }
     }
 

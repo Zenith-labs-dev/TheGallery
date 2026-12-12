@@ -57,6 +57,7 @@ qt_add_qml_module(library
         MovieDetailPage.qml
         PageFade.qml
         SkippedNote.qml
+        HoverOutline.qml
         MoviesInDialog.qml
         GetMoreDialog.qml
         Shop.qml

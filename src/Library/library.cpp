@@ -21,6 +21,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QCursor>
+#include <QGuiApplication>
 #include <QImage>
 #include <QQueue>
 #include <QJsonArray>
@@ -981,6 +983,13 @@ int Library::titleCount() const
         count += category.toMap().value(u"titles"_s).toList().size();
     }
     return count;
+}
+
+void Library::setResizeCursor(bool shown)
+{
+    if (QGuiApplication::overrideCursor() != nullptr) {
+        QGuiApplication::changeOverrideCursor(QCursor(shown ? Qt::SizeVerCursor : Qt::ArrowCursor));
+    }
 }
 
 void Library::refresh()

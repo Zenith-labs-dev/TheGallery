@@ -56,6 +56,7 @@ qt6_add_shaders(haruna
     FILES
         shader/colorfill.frag
         shader/posterhalo.frag
+        shader/shapeoutline.frag
 )
 
 if (CMAKE_SYSTEM_NAME IN_LIST DBUS_PLATFORMS)

@@ -22,25 +22,28 @@ Row {
     // without the name in front, where the bar is short of room
     property bool compact: false
 
+    // how large it is drawn: 1 as it was made, larger with a taller top bar
+    property real zoom: 1
+
     signal chosen(int count)
 
     readonly property color ink: "#e6e6e6"
 
-    spacing: root.compact ? 7 : 10
-    height: 24
+    spacing: Math.round((root.compact ? 7 : 10) * root.zoom)
+    height: Math.round(24 * root.zoom)
 
     Label {
         visible: !root.compact
         anchors.verticalCenter: parent.verticalCenter
         text: "Per row"
         color: "#c8c8c8"
-        font.pointSize: 9
+        font.pointSize: 9 * root.zoom
     }
 
     Row {
         anchors.verticalCenter: parent.verticalCenter
         // they share the line between them
-        spacing: -1
+        spacing: -Math.round(1 * root.zoom)
 
         Repeater {
             model: root.choices
@@ -52,17 +55,17 @@ Row {
 
                 readonly property bool inUse: modelData === root.value
 
-                width: 22
-                height: 18
+                width: Math.round(22 * root.zoom)
+                height: Math.round(18 * root.zoom)
                 color: inUse ? root.ink : partMouseArea.containsMouse ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-                border.width: 1
+                border.width: Math.round(1 * root.zoom)
                 border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 185 / 255)
 
                 Label {
                     anchors.centerIn: parent
                     text: part.modelData
                     color: part.inUse ? "#141414" : root.ink
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * root.zoom)
                     font.bold: part.inUse
                 }
 

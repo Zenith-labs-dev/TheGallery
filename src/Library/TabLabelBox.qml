@@ -32,6 +32,9 @@ Row {
 
     // (kept for the bar: the control has no name in front any more, so it is the same either way)
     property bool compact: false
+
+    // how large it is drawn: 1 as it was made, larger with a taller top bar
+    property real zoom: 1
     // false on the page of a show without a preset switched on: nothing to flip there
     property bool applies: true
 
@@ -43,8 +46,8 @@ Row {
     }
 
     // they share the line between them
-    spacing: -1
-    height: 24
+    spacing: -Math.round(1 * root.zoom)
+    height: Math.round(24 * root.zoom)
     opacity: root.applies ? 1 : 0.3
 
     component Part : Rectangle {
@@ -58,10 +61,10 @@ Row {
         signal picked()
 
         anchors.verticalCenter: parent.verticalCenter
-        height: 18
+        height: Math.round(18 * root.zoom)
         // in use: a light, bright box; the other one: dim, a little less so under the mouse
         color: inUse ? "#f4f4f4" : hovered && root.applies ? Qt.rgba(1, 1, 1, 30 / 255) : "transparent"
-        border.width: 1
+        border.width: Math.round(1 * root.zoom)
         border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, inUse ? 1 : 110 / 255)
         z: inUse ? 1 : 0
 
@@ -83,7 +86,7 @@ Row {
     Part {
         id: plainPart
 
-        width: plainLabel.implicitWidth + 14
+        width: plainLabel.implicitWidth + Math.round(14 * root.zoom)
         inUse: !root.labelled
         tip: "Plain folders"
         onPicked: root.choose(false)
@@ -95,7 +98,7 @@ Row {
             text: "Plain"
             color: plainPart.inUse ? "#141414" : root.ink
             opacity: plainPart.inUse ? 1 : plainPart.hovered && root.applies ? 0.75 : 0.5
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * root.zoom)
             font.bold: true
         }
     }
@@ -104,7 +107,7 @@ Row {
     Part {
         id: labelledPart
 
-        width: sampleLabel.implicitWidth + 14
+        width: sampleLabel.implicitWidth + Math.round(14 * root.zoom)
         inUse: root.labelled
         tip: "Labelled folders"
         onPicked: root.choose(true)
@@ -117,7 +120,7 @@ Row {
             // the gold of the tab labels: its deep end on the lit box (to be read on white), its light end when dim
             color: labelledPart.inUse ? "#8F5F12" : "#E0B65A"
             opacity: labelledPart.inUse ? 1 : labelledPart.hovered && root.applies ? 0.75 : 0.5
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * root.zoom)
             font.bold: true
         }
     }

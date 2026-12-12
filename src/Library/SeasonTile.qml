@@ -32,6 +32,9 @@ Item {
     // 0 to 1: the light behind the tile under the mouse. It comes quickly, and is gone at once when
     // the mouse leaves: never two of them at a time.
     property real hoverLight: 0
+    // how it looks: the soft glow, or a thin white outline (chosen per kind of page)
+    property bool hoverOutline: false
+    readonly property real glowLight: hoverOutline ? 0 : hoverLight
     Connections {
         target: mouseArea
         function onContainsMouseChanged() {
@@ -126,7 +129,7 @@ Item {
             source: artwork
             roomAbove: root.roomAbove + artwork.anchors.margins
             roomBelow: artwork.anchors.margins + Tuning.values.seasonTitleGap + 2
-            shown: root.hoverLight
+            shown: root.glowLight
         }
 
         TileGlow {
@@ -242,6 +245,13 @@ Item {
                     elide: Text.ElideRight
                 }
             }
+        }
+
+        // (the other look of it: a thin white outline around the icon or folder, in its own shape)
+        HoverOutline {
+            anchors.fill: artwork
+            source: artwork
+            shown: root.hoverOutline ? root.hoverLight : 0
         }
     }
 

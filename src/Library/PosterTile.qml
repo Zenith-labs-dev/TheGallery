@@ -29,6 +29,9 @@ Item {
     // 0 to 1: the light behind the tile under the mouse. It comes quickly, and is gone at once when
     // the mouse leaves: never two of them at a time.
     property real hoverLight: 0
+    // how it looks: the soft glow, or a thin white outline (chosen per kind of page)
+    property bool hoverOutline: false
+    readonly property real glowLight: hoverOutline ? 0 : hoverLight
     Connections {
         target: mouseArea
         function onContainsMouseChanged() {
@@ -74,7 +77,7 @@ Item {
         roomAbove: root.roomAbove
         // (up to the letters of the name, they start a few pixels under the top of their line)
         roomBelow: Tuning.values.gridTitleGap + 4
-        shown: root.hoverLight
+        shown: root.glowLight
     }
 
     TileGlow {
@@ -101,7 +104,7 @@ Item {
         shadow.size: 14
         shadow.yOffset: 3
         // (it makes way for the light behind the tile)
-        shadow.color: Qt.rgba(0, 0, 0, root.playing ? 0 : 0.7 * (1 - root.hoverLight))
+        shadow.color: Qt.rgba(0, 0, 0, root.playing ? 0 : 0.7 * (1 - root.glowLight))
         source: root.poster
         sourceSize.width: root.posterWidth * 2
         sourceSize.height: root.posterWidth * 3
@@ -172,6 +175,12 @@ Item {
         wrapMode: Text.Wrap
         maximumLineCount: 2
         elide: Text.ElideRight
+    }
+
+    HoverOutline {
+        anchors.fill: posterFrame
+        cornerRadius: posterFrame.radius
+        shown: root.hoverOutline ? root.hoverLight : 0
     }
 
     MouseArea {

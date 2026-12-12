@@ -62,6 +62,10 @@ public:
     Q_INVOKABLE void addFolder(const QUrl &folder);
     Q_INVOKABLE void removeFolder(const QString &folder);
 
+    // the up-and-down arrows while the mouse is on the top bar's bottom edge (the app keeps
+    // the plain arrow everywhere, so an item's own cursor is not shown), and back
+    Q_INVOKABLE void setResizeCursor(bool shown);
+
 Q_SIGNALS:
     void categoriesChanged();
     void scanningChanged();
