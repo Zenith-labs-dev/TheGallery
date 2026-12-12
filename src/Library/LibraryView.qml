@@ -252,18 +252,6 @@ Item {
         }
         return currentSeasonIndex >= 0 ? [currentTitle.seasons[currentSeasonIndex]] : []
     }
-    // index of the season that has the episode to continue with, -1 if there is none
-    readonly property int resumeSeasonIndex: {
-        if (!currentTitle || resumePath === "") {
-            return -1
-        }
-        return currentTitle.seasons.findIndex(season => season.episodes.some(episode => episode.path === resumePath))
-    }
-
-    // path of the episode to continue with in the open show: the one played last,
-    // or the one after it if that one was watched to the end; empty if none was played yet
-    property string resumePath: ""
-
     signal playRequested(string path)
     // "Play from start" on a movie's page: from the beginning, wherever it had stopped
     signal playFromStartRequested(string path)
@@ -332,13 +320,17 @@ Item {
 
     readonly property string nowPlayingPath: nowPlayingUrl.startsWith("file://")
         ? decodeURIComponent(nowPlayingUrl.substring(7)) : nowPlayingUrl
+    // the player is still open, but it was stopped or its file is at the end: nothing is lit
+    property bool nowPlayingEnded: false
+    // the file whose tile is lit
+    readonly property string litPath: nowPlayingEnded ? "" : nowPlayingPath
     // where the playing file is in the library, null if it is not in it (or nothing is playing)
     readonly property var nowPlaying: root.locate(nowPlayingPath)
     // Everything on the way from the first page to what is playing glows: its category's
     // card, its show (or genre and collection), its season. Their paths; a season is
     // "<the show's path>#<its place among the seasons>".
     readonly property var nowPlayingLit: {
-        const at = root.nowPlaying
+        const at = root.nowPlayingEnded ? null : root.nowPlaying
         const lit = {}
         if (at) {
             lit[at.category.path] = true
@@ -584,28 +576,6 @@ Item {
         return null
     }
 
-    // works out the episode to continue with, highlights it and scrolls to it
-    function updateResume(scroll = true) {
-        if (!root.currentTitle || !root.visible) {
-            return
-        }
-        const paths = []
-        for (const season of root.currentTitle.seasons) {
-            for (const episode of season.episodes) {
-                paths.push(episode.path)
-            }
-        }
-        root.resumePath = WatchHistory.resumeEpisode(paths)
-        if (scroll && root.resumePath !== "" && !root.seasonFoldersShown) {
-            scrollToResume.restart()
-        }
-    }
-
-    onVisibleChanged: root.updateResume()
-    // (with the library in its own window it is always visible: the episode to continue with
-    // moves on as the TV plays, the page stays where it is)
-    onNowPlayingUrlChanged: root.updateResume(false)
-
     // True unless a page was opened a moment ago. Opening something starts a short lock,
     // so that the clicks of one (double or triple) click can never open two things in a row.
     function navigationAllowed() : bool {
@@ -724,6 +694,7 @@ Item {
         root.eleganceFromPlayer = false
         root.eleganceOpen = false
         if (spot) {
+            root.keepPlace = true
             root.currentCategoryPath = spot.category
             root.currentGenrePath = spot.genre
             const title = spot.title !== "" ? root.findTitle(spot.title) : null
@@ -732,6 +703,7 @@ Item {
             if (title !== null && spot.season >= 0 && spot.season < title.seasons.length) {
                 root.currentSeasonIndex = spot.season
             }
+            root.keepPlace = false
         }
         if (fromPlayer) {
             root.backToPlayerRequested()
@@ -986,10 +958,19 @@ Item {
             search(category.titles)
         }
         // (changing the title goes back to its season folders)
+        const down = seasonsView.contentY - seasonsView.originY
+        root.keepPlace = true
         root.currentTitle = found
         if (found !== null && season !== "" && root.hasSeasonFolders(found)) {
             root.currentSeasonIndex = found.seasons.findIndex(entry => root.seasonKey(found, entry) === season)
         }
+        root.keepPlace = false
+        // (its episodes are listed anew: still as far down as they were)
+        Qt.callLater(() => {
+            seasonsView.forceLayout()
+            const most = seasonsView.contentHeight + seasonsView.bottomMargin - seasonsView.height
+            seasonsView.contentY = seasonsView.originY + Math.max(-seasonsView.topMargin, Math.min(most, down))
+        })
     }
 
     // an empty folder is open: a genre or collection without movies, a show or season without episodes
@@ -1001,6 +982,63 @@ Item {
             return !root.seasonFoldersShown && root.shownSeasons.every(season => season.episodes.length === 0)
         }
         return root.currentGenre !== null && root.currentGenre.titles.length === 0
+    }
+
+    // the files of the open folder that are not shown, and why (from the scan): an empty page
+    // says so instead of being blank, a page with tiles has a small line at the bottom
+    readonly property var skippedHere: {
+        if (root.currentTitle === null || root.collectionShown || !root.currentTitle.skipped) {
+            return []
+        }
+        const all = root.currentTitle.skipped
+        const showPath = root.currentTitle.path
+        if (root.seasonFoldersShown) {
+            return all.filter(file => file.folder === showPath)
+        }
+        if (root.currentSeasonIndex >= 0) {
+            const seasonPath = root.currentTitle.seasons[root.currentSeasonIndex].path
+            if (seasonPath && seasonPath !== showPath) {
+                return all.filter(file => file.folder === seasonPath || file.folder.startsWith(seasonPath + "/"))
+            }
+        }
+        return all
+    }
+    // the line at the bottom is opened: the note is shown above it
+    property bool skippedOpen: false
+    onSkippedHereChanged: skippedOpen = false
+
+    // "29 files skipped: 28 hidden (name starts with a dot), 1 has no video ending."
+    function skippedSummary(files: var) : string {
+        const count = reason => files.filter(file => file.reason === reason).length
+        const parts = []
+        const hidden = count("hidden")
+        const notVideo = count("notVideo")
+        const unreadable = count("unreadable")
+        if (hidden > 0) {
+            parts.push("%1 hidden (name starts with a dot)".arg(hidden))
+        }
+        if (notVideo > 0) {
+            parts.push("%1 %2 no video ending".arg(notVideo).arg(notVideo === 1 ? "has" : "have"))
+        }
+        if (unreadable > 0) {
+            parts.push("%1 can't be read".arg(unreadable))
+        }
+        return "%1 %2 skipped: %3.".arg(files.length).arg(files.length === 1 ? "file" : "files").arg(parts.join(", "))
+    }
+
+    // the skipped files by reason, each with up to 5 of their names
+    function skippedGroups(files: var) : var {
+        const reasons = [{reason: "hidden", title: "Hidden (the name starts with a dot):"},
+                         {reason: "notVideo", title: "No video file ending:"},
+                         {reason: "unreadable", title: "Can't be read:"}]
+        const groups = []
+        for (const entry of reasons) {
+            const names = files.filter(file => file.reason === entry.reason).map(file => file.name)
+            if (names.length > 0) {
+                groups.push({title: entry.title, names: names.slice(0, 5), more: Math.max(0, names.length - 5)})
+            }
+        }
+        return groups
     }
 
     function sortedTitles(category: var) : var {
@@ -1046,44 +1084,61 @@ Item {
     onCurrentTitleChanged: {
         episodeThumbnails.cancelPending()
         root.currentSeasonIndex = -1
-        root.resumePath = ""
-        root.updateResume()
     }
 
-    onCurrentSeasonIndexChanged: {
-        episodeThumbnails.cancelPending()
-        root.updateResume()
+    onCurrentSeasonIndexChanged: episodeThumbnails.cancelPending()
+
+    // Every page starts at its top when it is opened. Back on a page that was left for one
+    // inside it, it is where it was.
+    readonly property string pageKey: {
+        const steps = []
+        if (root.currentCategoryPath !== "") {
+            steps.push(root.currentCategoryPath)
+        }
+        if (root.currentGenrePath !== "") {
+            steps.push(root.currentGenrePath)
+        }
+        if (root.currentTitle !== null) {
+            steps.push(root.currentTitle.path)
+            if (root.currentSeasonIndex >= 0) {
+                steps.push(root.currentSeasonIndex)
+            }
+        }
+        return steps.map(step => step + "\n").join("")
+    }
+    property string lastPageKey: ""
+    // the page that is open is only put back in its place, not opened
+    property bool keepPlace: false
+
+    onPageKeyChanged: {
+        const back = root.lastPageKey.startsWith(root.pageKey)
+        root.lastPageKey = root.pageKey
+        if (!back && !root.keepPlace) {
+            if (root.currentTitle === null) {
+                seasonsGrid.youTubeY = 0
+            }
+            root.pageToTop()
+            // (and once what is on the page has changed)
+            Qt.callLater(root.pageToTop)
+        }
     }
 
-    // scrolls the episode page to the episode to continue with, once the page is laid out
-    Timer {
-        id: scrollToResume
-
-        interval: 150
-        onTriggered: scroll()
-
-        function scroll() : void {
-            const wantedPath = root.resumePath
-            if (!root.currentTitle || wantedPath === "") {
-                return
+    // (asked of the title itself: what is worked out from it may not be up to date yet)
+    function pageToTop() : void {
+        const title = root.currentTitle
+        if (title === null) {
+            categoryView.contentItem.contentY = 0
+            if (root.youTubeShown) {
+                seasonFoldersView.contentItem.contentY = 0
             }
-            const seasons = root.shownSeasons
-            for (let s = 0; s < seasons.length; s++) {
-                const e = seasons[s].episodes.findIndex(episode => episode.path === wantedPath)
-                if (e < 0) {
-                    continue
-                }
-                seasonsView.positionViewAtIndex(s, ListView.Beginning)
-                const item = seasonsView.itemAtIndex(s)
-                if (item) {
-                    const top = seasonsView.originY - seasonsView.topMargin
-                    const bottom = Math.max(top, seasonsView.originY + seasonsView.contentHeight
-                                                 + seasonsView.bottomMargin - seasonsView.height)
-                    const wanted = item.y + item.episodeY(e) - Kirigami.Units.largeSpacing
-                    seasonsView.contentY = Math.max(top, Math.min(bottom, wanted))
-                }
-                return
-            }
+        } else if (title.collection === true) {
+            collectionView.contentItem.contentY = 0
+        } else if (root.currentSeasonIndex < 0 && root.hasSeasonFolders(title)) {
+            seasonFoldersView.contentItem.contentY = 0
+        } else {
+            // (laid out first: where its top is, is known then)
+            seasonsView.forceLayout()
+            seasonsView.contentY = seasonsView.originY - seasonsView.topMargin
         }
     }
 
@@ -1398,73 +1453,108 @@ Item {
                             }
 
                             // "Page transitions": the fade between the pages (see PageFade),
-                            // one setting for the whole library
-                            Item {
-                                width: parent.width
-                                implicitWidth: transitionsLabel.implicitWidth + Kirigami.Units.largeSpacing * 2 + transitionsSwitch.implicitWidth
-                                implicitHeight: transitionsSwitch.implicitHeight
+                            // one setting for the whole library. Switched off, its speed and
+                            // "Preview" fold away under the switch.
+                            Column {
+                                anchors.right: parent.right
+                                // (the panel is as wide as the speed needs, also while that is folded)
+                                width: Math.max(parent.width, transitionsDetails.width)
 
-                                Label {
-                                    id: transitionsLabel
+                                Item {
+                                    width: parent.width
+                                    implicitWidth: transitionsLabel.implicitWidth + Kirigami.Units.largeSpacing * 2 + transitionsSwitch.implicitWidth
+                                    implicitHeight: transitionsSwitch.implicitHeight
 
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "Page transitions"
-                                    color: "#c8c8c8"
-                                    font.pointSize: 9
+                                    Label {
+                                        id: transitionsLabel
+
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "Page transitions"
+                                        color: "#c8c8c8"
+                                        font.pointSize: 9
+                                    }
+
+                                    Switch {
+                                        id: transitionsSwitch
+
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        Accessible.name: transitionsLabel.text
+                                        checked: LibrarySettings.pageTransitions
+                                        onClicked: {
+                                            LibrarySettings.pageTransitions = checked
+                                            LibrarySettings.save()
+                                        }
+                                    }
                                 }
 
-                                Switch {
-                                    id: transitionsSwitch
+                                Item {
+                                    id: transitionsFold
+
+                                    // 1: all of it is there, 0: folded away
+                                    property real shown: LibrarySettings.pageTransitions ? 1 : 0
 
                                     anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    Accessible.name: transitionsLabel.text
-                                    checked: LibrarySettings.pageTransitions
-                                    onClicked: {
-                                        LibrarySettings.pageTransitions = checked
-                                        LibrarySettings.save()
+                                    // (as wide when it is folded: the panel keeps its width)
+                                    width: transitionsDetails.width
+                                    height: Math.round((Kirigami.Units.largeSpacing + transitionsDetails.height) * shown)
+                                    clip: shown < 1
+
+                                    Behavior on shown {
+                                        enabled: perRowPanel.visible
+                                        NumberAnimation {
+                                            duration: 200
+                                            easing.type: Easing.InOutQuad
+                                        }
+                                    }
+
+                                    Column {
+                                        id: transitionsDetails
+
+                                        y: Kirigami.Units.largeSpacing
+                                        spacing: Kirigami.Units.largeSpacing
+
+                                        // 0.1 to 1 second in steps of 0.01, a tick is 0.05
+                                        Row {
+                                            anchors.right: parent.right
+                                            spacing: 10
+                                            enabled: transitionsFold.shown > 0
+
+                                            Label {
+                                                y: speedSlider.y + (speedSlider.rowHeight - height) / 2
+                                                text: "Speed"
+                                                color: "#c8c8c8"
+                                                font.pointSize: 9
+                                                opacity: enabled ? 1 : 0.4
+                                            }
+
+                                            RulerSlider {
+                                                id: speedSlider
+
+                                                from: 10
+                                                to: 100
+                                                tickEvery: 5
+                                                stepWidth: 10.6 / 5
+                                                value: Math.round(LibrarySettings.pageTransitionLength / 10)
+                                                textOf: count => "%1 s".arg((count / 100).toFixed(2))
+                                                typed: false
+                                                arrowKeys: true
+                                                onChosen: count => {
+                                                    LibrarySettings.pageTransitionLength = count * 10
+                                                    LibrarySettings.save()
+                                                }
+                                            }
+                                        }
+
+                                        // these settings fade out and in again, each as long as a page does
+                                        Button {
+                                            anchors.right: parent.right
+                                            text: "Preview"
+                                            enabled: transitionsFold.shown > 0
+                                            onClicked: previewFade.restart()
+                                        }
                                     }
                                 }
-                            }
-
-                            // 0.1 to 1 second in steps of 0.01, a tick is 0.05
-                            Row {
-                                anchors.right: parent.right
-                                spacing: 10
-                                enabled: LibrarySettings.pageTransitions
-
-                                Label {
-                                    y: speedSlider.y + (speedSlider.rowHeight - height) / 2
-                                    text: "Speed"
-                                    color: "#c8c8c8"
-                                    font.pointSize: 9
-                                    opacity: enabled ? 1 : 0.4
-                                }
-
-                                RulerSlider {
-                                    id: speedSlider
-
-                                    from: 10
-                                    to: 100
-                                    tickEvery: 5
-                                    stepWidth: 10.6 / 5
-                                    value: Math.round(LibrarySettings.pageTransitionLength / 10)
-                                    textOf: count => "%1 s".arg((count / 100).toFixed(2))
-                                    typed: false
-                                    arrowKeys: true
-                                    onChosen: count => {
-                                        LibrarySettings.pageTransitionLength = count * 10
-                                        LibrarySettings.save()
-                                    }
-                                }
-                            }
-
-                            // these settings fade out and in again, each as long as a page does
-                            Button {
-                                anchors.right: parent.right
-                                text: "Preview"
-                                enabled: LibrarySettings.pageTransitions
-                                onClicked: previewFade.restart()
                             }
                         }
                     }
@@ -2135,6 +2225,11 @@ Item {
                         readonly property string numberedName: root.genresShown ? modelData.name : "%1. %2".arg(index + 1).arg(modelData.name)
                         readonly property int movieCount: modelData.genre ? modelData.movieCount : (modelData.collection ? modelData.movies.length : 0)
 
+                        // (the light behind a tile is also behind the ones next to it)
+                        z: posterTile.z
+                        // up to the names of the row above, or to the top of the page
+                        readonly property real roomAbove: y > showsGrid.topPadding ? showsGrid.rowSpacing : showsGrid.topPadding
+
                         width: showsGrid.posterWidth
                         // a folder stands on the same line as the posters next to it
                         height: collection
@@ -2148,9 +2243,10 @@ Item {
                             // a movie shows how far it was watched
                             progressPath: root.moviesShown && !tile.collection ? tile.modelData.path : ""
                             // the playing movie, or the show that what is playing belongs to
-                            playing: (progressPath !== "" && progressPath === root.nowPlayingPath)
+                            playing: (progressPath !== "" && progressPath === root.litPath)
                                      || (!tile.collection && root.nowPlayingLit[tile.modelData.path] === true)
                             posterWidth: showsGrid.posterWidth
+                            roomAbove: tile.roomAbove
                             name: tile.numberedName
                             // a chosen or downloaded poster, else an image found in the title's folder
                             poster: {
@@ -2182,6 +2278,7 @@ Item {
                             sourceComponent: SeasonTile {
                                 playing: root.nowPlayingLit[tile.modelData.path] === true
                                 tileWidth: showsGrid.posterWidth
+                                roomAbove: tile.roomAbove
                                 name: tile.numberedName
                                 icon: tile.modelData.icon ?? ""
                                 episodeCount: tile.movieCount
@@ -2239,8 +2336,9 @@ Item {
                         required property int index
 
                         progressPath: modelData.path
-                        playing: progressPath === root.nowPlayingPath
+                        playing: progressPath === root.litPath
                         posterWidth: collectionGrid.posterWidth
+                        roomAbove: y > collectionGrid.topPadding ? collectionGrid.rowSpacing : collectionGrid.topPadding
                         name: "%1. %2".arg(index + 1).arg(modelData.name)
                         poster: {
                             posters.revision
@@ -2551,6 +2649,16 @@ Item {
                         onNameWrapsChanged: seasonsGrid.wrapRevision += 1
                         x: dragged ? seasonsGrid.dragX : seasonsGrid.spotX(spot)
                         y: dragged ? seasonsGrid.dragY : seasonsGrid.spotY(spot)
+                        // (from its top to the text of the row above; that has a line more where a
+                        // name is on two lines, and the rows under it only move down by what is missing)
+                        roomAbove: {
+                            const row = Math.floor(spot / root.loneSpotColumns)
+                            if (row === 0) {
+                                return seasonsGrid.firstY
+                            }
+                            const taller = seasonsGrid.wrappedRows[row - 1] === true ? nameMetrics.lineSpacing - seasonsGrid.wrapShift : 0
+                            return seasonsGrid.stepY - seasonsGrid.tileHeight - taller
+                        }
                         // the dragged tile is above the others
                         z: dragged ? 2 : 1
 
@@ -2578,7 +2686,6 @@ Item {
                         icon: shownPicture.icon
                         // (a show among the YouTube videos knows its number, a season has its episodes)
                         episodeCount: modelData.episodeCount ?? modelData.episodes?.length ?? 0
-                        current: !root.youTubeShown && index === root.resumeSeasonIndex
                         playing: root.youTubeShown ? root.nowPlayingLit[modelData.path] === true
                                : root.currentTitle !== null && root.nowPlayingLit[root.currentTitle.path + "#" + index] === true
                         tabLabel: root.hasTabLabels(root.currentTitle) ? root.tabLabelOf(modelData) : ""
@@ -2664,12 +2771,6 @@ Item {
 
                     required property var modelData
 
-                    // y of an episode's tile inside this season
-                    function episodeY(index: int) : real {
-                        const tile = episodesRepeater.itemAt(index)
-                        return tile ? episodesFlow.y + tile.y : 0
-                    }
-
                     // (the room for the arrows at the sides is inside each season, as padding)
                     width: root.episodeSideRoom + root.episodesWidth
                     // (the few pixels a full row leaves over are shared between the two sides)
@@ -2709,8 +2810,8 @@ Item {
                                 // ("Row spacing": a Flow has one spacing for both ways, so the
                                 // tile itself is that much taller or shorter for the rows)
                                 extraBelow: Tuning.rowGap(Tuning.episodesRowSpacing, root.episodeGap) - root.episodeGap
-                                current: modelData.path === root.resumePath
-                                playing: modelData.path === root.nowPlayingPath
+                                playing: modelData.path === root.litPath
+                                roomAbove: y > 0 ? root.episodeGap + extraBelow : Kirigami.Units.largeSpacing
                                 thumbnails: episodeThumbnails
                                 onActivated: {
                                     if (root.navigationAllowed()) {
@@ -2733,9 +2834,57 @@ Item {
     Kirigami.PlaceholderMessage {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
-        visible: root.nothingHere
+        visible: root.nothingHere && root.skippedHere.length === 0
         icon.name: "folder"
         text: "Nothing here yet"
+    }
+
+    // An empty page because files were skipped: what was skipped and why, where the tiles would
+    // be. Only explains; nothing is changed.
+    SkippedNote {
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 34)
+        visible: root.nothingHere && root.skippedHere.length > 0
+        summary: root.skippedSummary(root.skippedHere)
+        groups: root.skippedGroups(root.skippedHere)
+    }
+
+    // A page with tiles where some files were skipped: a small line at the bottom, that opens
+    // the same note above it
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Kirigami.Units.smallSpacing
+        width: Math.min(parent.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 34)
+        spacing: Kirigami.Units.smallSpacing
+        visible: !root.nothingHere && root.skippedHere.length > 0
+
+        SkippedNote {
+            width: parent.width
+            visible: root.skippedOpen
+            framed: true
+            summary: root.skippedSummary(root.skippedHere)
+            groups: root.skippedGroups(root.skippedHere)
+        }
+
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.skippedOpen
+                  ? "Hide"
+                  : "%1 %2 skipped, show why".arg(root.skippedHere.length).arg(root.skippedHere.length === 1 ? "file" : "files")
+            opacity: skippedLineMouse.containsMouse ? 0.9 : 0.55
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
+
+            MouseArea {
+                id: skippedLineMouse
+
+                anchors.fill: parent
+                anchors.margins: -Kirigami.Units.smallSpacing
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.skippedOpen = !root.skippedOpen
+            }
+        }
     }
 
     Kirigami.PlaceholderMessage {
@@ -3333,13 +3482,6 @@ Item {
         page: root
         on: LibrarySettings.pageTransitions
         length: LibrarySettings.pageTransitionLength
-        // (the page is scrolled before it is seen, not while it fades in)
-        onCovered: {
-            if (scrollToResume.running) {
-                scrollToResume.stop()
-                scrollToResume.scroll()
-            }
-        }
     }
 
     // the page closes when the library goes elsewhere, or the movie is no longer in it

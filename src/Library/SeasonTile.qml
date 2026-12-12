@@ -26,10 +26,33 @@ Item {
     required property int episodeCount
     // what is under the name, when it is not a number of episodes ("4 movies")
     property string countText: ""
-    // the season with the episode to continue with
-    property bool current: false
-    // what is playing on the TV is in this folder: it glows in the accent colour
+    // what is playing on the TV is in this folder: it has an outline in the accent colour
     property bool playing: false
+
+    // 0 to 1: the light behind the tile under the mouse. It comes quickly, and is gone at once when
+    // the mouse leaves: never two of them at a time.
+    property real hoverLight: 0
+    Connections {
+        target: mouseArea
+        function onContainsMouseChanged() {
+            hoverFade.stop()
+            root.hoverLight = 0
+            if (mouseArea.containsMouse) {
+                hoverFade.start()
+            }
+        }
+    }
+    NumberAnimation {
+        id: hoverFade
+
+        target: root
+        property: "hoverLight"
+        to: 1
+        duration: 60
+        easing.type: Easing.OutQuad
+    }
+    // how far the light behind the tile may go up (to the names of the row above, or the top of the page)
+    property real roomAbove: Kirigami.Units.largeSpacing
 
     // written on the folder's tab ("No. 3"), nothing when empty
     property string tabLabel: ""
@@ -95,7 +118,29 @@ Item {
             transparentBorder: true
         }
 
-        // what is shown, and what glows on hover: the custom icon or the drawn folder
+        // Under the mouse: a soft white light behind the icon or folder, in its own shape (not a
+        // box). What is playing has a soft outline in the accent colour around it.
+        // (no further down than the name)
+        TileGlow {
+            anchors.fill: artwork
+            source: artwork
+            roomAbove: root.roomAbove + artwork.anchors.margins
+            roomBelow: artwork.anchors.margins + Tuning.values.seasonTitleGap + 2
+            shown: root.hoverLight
+        }
+
+        TileGlow {
+            anchors.fill: artwork
+            source: artwork
+            roomAbove: root.roomAbove + artwork.anchors.margins
+            roomBelow: artwork.anchors.margins + Tuning.values.seasonTitleGap + 2
+            color: Qt.rgba(0.35, 0.82, 0.82, 0.45)
+            radius: 16
+            spread: 0.3
+            shown: root.playing ? 1 : 0
+        }
+
+        // what is shown: the custom icon or the drawn folder
         Item {
             id: artwork
 
@@ -198,35 +243,6 @@ Item {
                 }
             }
         }
-
-        // playing: a cyan glow around the outline of the icon or folder
-        Glow {
-            anchors.fill: artwork
-            source: artwork
-            visible: root.playing
-            color: Qt.rgba(0.35, 0.82, 0.82, 0.9)
-            radius: 16
-            samples: 33
-            spread: 0.3
-            transparentBorder: true
-        }
-
-        // on hover: a soft white glow around the outline of the icon or folder (not a box)
-        Glow {
-            anchors.fill: artwork
-            source: artwork
-            visible: opacity > 0
-            opacity: mouseArea.containsMouse ? 1 : 0
-            color: Qt.rgba(1, 1, 1, 0.85)
-            radius: 14
-            samples: 29
-            spread: 0.15
-            transparentBorder: true
-
-            Behavior on opacity {
-                NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.InOutQuad }
-            }
-        }
     }
 
     Label {
@@ -242,8 +258,8 @@ Item {
         font.pointSize: Tuning.values.gridTitleSize
         text: root.name
         textFormat: Text.PlainText
-        // the season to continue with is marked in the accent colour
-        color: root.current || root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
+        // only what is playing has its name in the accent colour
+        color: root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
         font.bold: true
         horizontalAlignment: lineCount > 1 ? Text.AlignLeft : Text.AlignHCenter
         wrapMode: Text.Wrap

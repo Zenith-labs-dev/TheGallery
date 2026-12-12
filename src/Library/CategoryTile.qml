@@ -31,6 +31,29 @@ Item {
     // double-click, like opening a folder in a file manager; a single click does nothing
     signal activated()
 
+    // 0 to 1: the light behind the tile under the mouse. It comes quickly, and is gone at once when
+    // the mouse leaves: never two of them at a time.
+    property real hoverLight: 0
+    Connections {
+        target: mouseArea
+        function onContainsMouseChanged() {
+            hoverFade.stop()
+            root.hoverLight = 0
+            if (mouseArea.containsMouse) {
+                hoverFade.start()
+            }
+        }
+    }
+    NumberAnimation {
+        id: hoverFade
+
+        target: root
+        property: "hoverLight"
+        to: 1
+        duration: 60
+        easing.type: Easing.OutQuad
+    }
+
     width: tileWidth
     height: picture.height + Kirigami.Units.largeSpacing + label.height
 
@@ -40,6 +63,27 @@ Item {
         width: root.tileWidth
         // icons are roughly square, the poster collage is poster shaped
         height: root.hasIcon ? root.tileWidth : Math.round(root.tileWidth * 1.5)
+
+        // under the mouse: a soft white light behind the icon (in its own shape) or the collage
+        TileGlow {
+            readonly property bool ofIcon: root.hasIcon
+
+            anchors.fill: parent
+            anchors.margins: ofIcon ? Kirigami.Units.largeSpacing : 0
+            source: ofIcon ? iconImage : collageShape
+            roomBelow: Kirigami.Units.largeSpacing
+            shown: root.hoverLight
+        }
+
+        Rectangle {
+            id: collageShape
+
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: Kirigami.Units.cornerRadius
+            color: "#000000"
+            visible: false
+        }
 
         // the folder's own icon: whole picture, original shape, never stretched or cropped
         Image {
@@ -72,25 +116,6 @@ Item {
             cached: true
         }
 
-        // On hover: a soft white glow around the icon's own outline (it follows the picture's
-        // transparency, not its rectangle). Fades in and out, nothing when not hovered.
-        Glow {
-            anchors.fill: iconImage
-            source: iconImage
-            visible: root.hasIcon && opacity > 0
-            opacity: mouseArea.containsMouse ? 1 : 0
-            color: Qt.rgba(1, 1, 1, 0.85)
-            radius: 14
-            samples: 29
-            spread: 0.15
-            transparentBorder: true
-            cached: true
-
-            Behavior on opacity {
-                NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.InOutQuad }
-            }
-        }
-
         Loader {
             anchors.fill: parent
             active: !root.hasIcon
@@ -101,16 +126,6 @@ Item {
                 color: "#0f0f0f"
                 border.width: 1
                 border.color: "#3c3c3c"
-
-                // the collage (a folder without its own icon) glows around its own shape too
-                layer.enabled: mouseArea.containsMouse
-                layer.effect: Glow {
-                    color: Qt.rgba(1, 1, 1, 0.85)
-                    radius: 14
-                    samples: 29
-                    spread: 0.15
-                    transparentBorder: true
-                }
 
                 Grid {
                     anchors.fill: parent

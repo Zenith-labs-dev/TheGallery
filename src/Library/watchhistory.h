@@ -38,10 +38,6 @@ public:
     // how far into path playback is, 0 to 1
     void noteProgress(const QString &path, double fraction);
 
-    // The episode to continue with, out of the episodes of a show in order:
-    // the one played last, or the one after it if that one was watched to the end.
-    // Empty if none of them was ever played.
-    Q_INVOKABLE QString resumeEpisode(const QStringList &episodePaths) const;
     // How much of path was watched, for the line on its thumbnail:
     // 0 never started, 1 watched to the end, else how far the saved position is.
     Q_INVOKABLE double progress(const QString &path) const;

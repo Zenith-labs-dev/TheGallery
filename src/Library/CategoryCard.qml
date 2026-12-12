@@ -29,7 +29,7 @@ Item {
     readonly property int cornerRadius: Math.round(cardWidth * 0.028)
 
     // double-click, like opening a folder in a file manager; a single click does nothing
-    // what is playing on the TV is in this category: it glows in the accent colour
+    // what is playing on the TV is in this category: it has an outline in the accent colour
     property bool playing: false
 
     signal activated()
@@ -37,28 +37,41 @@ Item {
     width: cardWidth
     height: Math.round(cardWidth * 9 / 16)
 
-    // On hover: a soft white glow around the card's rounded shape. Fades in and out.
-    RectangularGlow {
-        anchors.fill: card
-        visible: opacity > 0
-        opacity: mouseArea.containsMouse ? 1 : 0
-        glowRadius: 14
-        spread: 0.15
-        color: Qt.rgba(1, 1, 1, 0.85)
-        cornerRadius: root.cornerRadius + glowRadius
-
-        Behavior on opacity {
-            NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.InOutQuad }
+    // 0 to 1: the light behind the card under the mouse. It comes quickly, and is gone at once when
+    // the mouse leaves: never two of them at a time.
+    property real hoverLight: 0
+    Connections {
+        target: mouseArea
+        function onContainsMouseChanged() {
+            hoverFade.stop()
+            root.hoverLight = 0
+            if (mouseArea.containsMouse) {
+                hoverFade.start()
+            }
         }
     }
+    NumberAnimation {
+        id: hoverFade
 
-    RectangularGlow {
+        target: root
+        property: "hoverLight"
+        to: 1
+        duration: 60
+        easing.type: Easing.OutQuad
+    }
+
+    TileGlow {
         anchors.fill: card
-        visible: root.playing
-        glowRadius: 18
-        spread: 0.2
-        color: Qt.rgba(0.35, 0.82, 0.82, 0.85)
-        cornerRadius: root.cornerRadius + glowRadius
+        cornerRadius: root.cornerRadius
+        radius: 28
+        shown: root.hoverLight
+    }
+
+    TileGlow {
+        anchors.fill: card
+        cornerRadius: root.cornerRadius
+        color: Qt.rgba(0.35, 0.82, 0.82, 0.42)
+        shown: root.playing ? 1 : 0
     }
 
     // the card's body and its soft shadow, as around the posters
@@ -70,7 +83,8 @@ Item {
         color: "#0f0f0f"
         shadow.size: 18
         shadow.yOffset: 4
-        shadow.color: Qt.rgba(0, 0, 0, 0.7)
+        // (it makes way for the light behind the tile)
+        shadow.color: Qt.rgba(0, 0, 0, root.playing ? 0 : 0.7 * (1 - root.hoverLight))
     }
 
     Rectangle {
@@ -193,8 +207,14 @@ Item {
         anchors.fill: card
         radius: root.cornerRadius
         color: "transparent"
-        border.width: root.playing ? 4 : 1
-        border.color: root.playing ? "#5ad2d2" : "#3c3c3c"
+        border.width: 1
+        border.color: "#3c3c3c"
+    }
+
+    PlayingOutline {
+        anchors.fill: card
+        cornerRadius: root.cornerRadius
+        visible: root.playing
     }
 
     MouseArea {

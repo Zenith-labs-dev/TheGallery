@@ -26,6 +26,33 @@ Item {
     // the movie that is playing on the TV right now
     property bool playing: false
 
+    // 0 to 1: the light behind the tile under the mouse. It comes quickly, and is gone at once when
+    // the mouse leaves: never two of them at a time.
+    property real hoverLight: 0
+    Connections {
+        target: mouseArea
+        function onContainsMouseChanged() {
+            hoverFade.stop()
+            root.hoverLight = 0
+            if (mouseArea.containsMouse) {
+                hoverFade.start()
+            }
+        }
+    }
+    NumberAnimation {
+        id: hoverFade
+
+        target: root
+        property: "hoverLight"
+        to: 1
+        duration: 60
+        easing.type: Easing.OutQuad
+    }
+    // how far the light behind the tile may go up (to the names of the row above, or the top of the page)
+    property real roomAbove: Kirigami.Units.largeSpacing
+    // (that light is also behind the tiles next to this one)
+    z: hoverLight > 0 || playing ? -1 : 0
+
     Connections {
         target: WatchHistory
         enabled: root.progressPath !== ""
@@ -41,8 +68,26 @@ Item {
     width: posterWidth
     height: posterFrame.height + Tuning.values.gridTitleGap + label.height
 
-    // The poster in its frame: slightly rounded corners, a thin border (white and thicker
-    // under the mouse) and a soft shadow, so it stands out from the backdrop.
+    PosterHalo {
+        anchors.fill: posterFrame
+        cornerRadius: posterFrame.radius
+        roomAbove: root.roomAbove
+        // (up to the letters of the name, they start a few pixels under the top of their line)
+        roomBelow: Tuning.values.gridTitleGap + 4
+        shown: root.hoverLight
+    }
+
+    TileGlow {
+        anchors.fill: posterFrame
+        cornerRadius: posterFrame.radius
+        roomAbove: root.roomAbove
+        roomBelow: Tuning.values.gridTitleGap + 2
+        color: Qt.rgba(0.35, 0.82, 0.82, 0.42)
+        shown: root.playing ? 1 : 0
+    }
+
+    // The poster in its frame: slightly rounded corners, a thin border (a soft outline on it
+    // on what is playing) and a soft shadow, so it stands out from the backdrop.
     Kirigami.ShadowedImage {
         id: posterFrame
 
@@ -51,17 +96,23 @@ Item {
         radius: 6
         // neutral placeholder: the name on a dark tile, shown until the poster is loaded
         color: "#121212"
-        border.width: root.playing ? 4 : (mouseArea.containsMouse ? 3 : 1)
-        border.color: mouseArea.containsMouse ? "#ffffff" : (root.playing ? "#5ad2d2" : "#3c3c3c")
-        // (the playing one glows in the accent colour)
-        shadow.size: root.playing ? 24 : 14
-        shadow.yOffset: root.playing ? 0 : 3
-        shadow.color: root.playing ? Qt.rgba(0.35, 0.82, 0.82, 0.85) : Qt.rgba(0, 0, 0, 0.7)
+        border.width: 1
+        border.color: "#3c3c3c"
+        shadow.size: 14
+        shadow.yOffset: 3
+        // (it makes way for the light behind the tile)
+        shadow.color: Qt.rgba(0, 0, 0, root.playing ? 0 : 0.7 * (1 - root.hoverLight))
         source: root.poster
         sourceSize.width: root.posterWidth * 2
         sourceSize.height: root.posterWidth * 3
         asynchronous: true
         fillMode: Image.PreserveAspectCrop
+
+        PlayingOutline {
+            anchors.fill: parent
+            cornerRadius: posterFrame.radius
+            visible: root.playing
+        }
 
         Label {
             anchors.fill: parent

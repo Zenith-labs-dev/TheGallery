@@ -274,6 +274,42 @@ QVariantList episodesIn(const QString &path)
     return episodes;
 }
 
+// The files of a folder that are not among its episodes, and why: "hidden" (the name starts with
+// a dot), "unreadable", or "notVideo" (no video file ending). Pictures, subtitles, .nfo files
+// and the file manager's own files (.directory, Thumbs.db, ...) are left out: they are no
+// episodes. Only looked at, never changed.
+QVariantList skippedIn(const QString &path)
+{
+    static const QStringList others = {u"jpg"_s, u"jpeg"_s, u"png"_s, u"webp"_s, u"gif"_s, u"bmp"_s, u"nfo"_s,
+                                       u"srt"_s, u"ass"_s, u"ssa"_s, u"sub"_s, u"idx"_s, u"vtt"_s, u"sup"_s};
+    static const QStringList fileManager = {u".directory"_s, u"thumbs.db"_s, u"desktop.ini"_s, u".ds_store"_s};
+    QVariantList skipped;
+    // (all of them: also the hidden and the unreadable ones, which listDir leaves out)
+    auto entries = QDir(path).entryInfoList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::NoSort);
+    const auto collator = naturalCollator();
+    std::sort(entries.begin(), entries.end(), [&collator](const QFileInfo &a, const QFileInfo &b) {
+        return collator.compare(a.fileName(), b.fileName()) < 0;
+    });
+    for (const auto &file : std::as_const(entries)) {
+        const auto name = file.fileName();
+        if (fileManager.contains(name.toLower()) || others.contains(file.suffix().toLower())) {
+            continue;
+        }
+        QString reason;
+        if (name.startsWith(u'.')) {
+            reason = u"hidden"_s;
+        } else if (!file.isReadable()) {
+            reason = u"unreadable"_s;
+        } else if (!isVideo(file)) {
+            reason = u"notVideo"_s;
+        } else {
+            continue;
+        }
+        skipped.append(QVariantMap{{u"name"_s, name}, {u"folder"_s, path}, {u"reason"_s, reason}});
+    }
+    return skipped;
+}
+
 QString posterIn(const QString &path)
 {
     QString poster;
@@ -683,9 +719,22 @@ QVariantMap scanTitle(const QFileInfo &folder)
         entries.append(seasonsOfLooseEpisodes(folder.absoluteFilePath(), loose));
     }
 
+    // the files that were passed over in the folders looked at, to say why a page is empty
+    QVariantList skipped = skippedIn(folder.absoluteFilePath());
+
     const auto subFolders = listDir(folder.absoluteFilePath(), QDir::Dirs);
     for (const auto &subFolder : subFolders) {
-        entries.append(seasonsOfSubFolder(subFolder));
+        const auto found = seasonsOfSubFolder(subFolder);
+        entries.append(found);
+        skipped.append(skippedIn(subFolder.absoluteFilePath()));
+        // (a folder without videos of its own: its sub folders were looked at too)
+        const bool ownEpisodes = found.size() == 1 && found.first().path == subFolder.absoluteFilePath() && !found.first().episodes.isEmpty();
+        if (!ownEpisodes) {
+            const auto nested = listDir(subFolder.absoluteFilePath(), QDir::Dirs);
+            for (const auto &folder : nested) {
+                skipped.append(skippedIn(folder.absoluteFilePath()));
+            }
+        }
     }
 
     // loose episodes, then the numbered seasons in order, then any other folder (Clips, Specials, ...)
@@ -729,6 +778,7 @@ QVariantMap scanTitle(const QFileInfo &folder)
         {u"isMovie"_s, false},
         {u"episodeCount"_s, episodeCount},
         {u"seasons"_s, seasons},
+        {u"skipped"_s, skipped},
     };
 }
 

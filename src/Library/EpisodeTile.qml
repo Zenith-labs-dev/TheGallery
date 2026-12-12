@@ -19,10 +19,35 @@ Item {
     required property int number
     required property EpisodeThumbnails thumbnails
 
-    // the episode to continue with: it keeps a highlight (the accent colour)
-    property bool current: false
     // the episode that is playing on the TV right now
     property bool playing: false
+
+    // 0 to 1: the light behind the tile under the mouse. It comes quickly, and is gone at once when
+    // the mouse leaves: never two of them at a time.
+    property real hoverLight: 0
+    Connections {
+        target: mouseArea
+        function onContainsMouseChanged() {
+            hoverFade.stop()
+            root.hoverLight = 0
+            if (mouseArea.containsMouse) {
+                hoverFade.start()
+            }
+        }
+    }
+    NumberAnimation {
+        id: hoverFade
+
+        target: root
+        property: "hoverLight"
+        to: 1
+        duration: 60
+        easing.type: Easing.OutQuad
+    }
+    // how far the light behind the tile may go up (to the names of the row above, or the top of the page)
+    property real roomAbove: Kirigami.Units.largeSpacing
+    // (that light is also behind the tiles next to this one)
+    z: hoverLight > 0 || playing ? -1 : 0
     property string thumbnail: ""
     // how much of the episode was watched: 0 never started, 1 to the end
     property real progress: WatchHistory.progress(root.path)
@@ -64,26 +89,47 @@ Item {
         }
     }
 
+    TileGlow {
+        anchors.fill: frame
+        cornerRadius: frame.radius
+        roomAbove: root.roomAbove
+        roomBelow: root.titleGap + 2
+        shown: root.hoverLight
+    }
+
+    TileGlow {
+        anchors.fill: frame
+        cornerRadius: frame.radius
+        roomAbove: root.roomAbove
+        roomBelow: root.titleGap + 2
+        color: Qt.rgba(0.35, 0.82, 0.82, 0.42)
+        shown: root.playing ? 1 : 0
+    }
+
     // The thumbnail in its frame (dark until it is ready): slightly rounded corners, a thin
-    // border (thicker under the mouse and on the episode to continue with) and a soft shadow.
+    // border (a soft outline on it on the playing episode) and a soft shadow.
     Kirigami.ShadowedImage {
         id: frame
-
-        readonly property bool marked: mouseArea.containsMouse || root.current || root.playing
 
         width: root.thumbnailWidth
         height: Math.round(root.thumbnailWidth * 9 / 16)
         radius: Math.round(6 * root.sizeFactor)
         color: "#121212"
-        border.width: root.playing ? 4 : (marked ? 3 : 1)
-        border.color: !marked ? "#3c3c3c" : ((root.current || root.playing) && !mouseArea.containsMouse ? "#5ad2d2" : "#ffffff")
-        // (the playing one glows in the accent colour)
-        shadow.size: root.playing ? 22 : 12
-        shadow.yOffset: root.playing ? 0 : 3
-        shadow.color: root.playing ? Qt.rgba(0.35, 0.82, 0.82, 0.85) : Qt.rgba(0, 0, 0, 0.7)
+        border.width: 1
+        border.color: "#3c3c3c"
+        shadow.size: 12
+        shadow.yOffset: 3
+        // (it makes way for the light behind the tile)
+        shadow.color: Qt.rgba(0, 0, 0, root.playing ? 0 : 0.7 * (1 - root.hoverLight))
         source: root.thumbnail
         asynchronous: true
         fillMode: Image.PreserveAspectFit
+
+        PlayingOutline {
+            anchors.fill: parent
+            cornerRadius: frame.radius
+            visible: root.playing
+        }
 
         // How far the episode was watched: a thin line along the bottom, inside the frame.
         // Nothing for an episode that was never started.
@@ -122,7 +168,12 @@ Item {
         // (as high as its lines: held to the room kept for it, a second line that is a
         // fraction of a pixel too high would be left out)
         font.pointSize: Tuning.values.episodeTextSize
-        text: "%1. %2".arg(root.number).arg(root.name)
+        // a name that starts with its own episode number ("01. Title", "01 - Title", "E01 Title",
+        // "Ep 1 Title", "Episode 1 - Title", "S01E01 Title") is shown as it is; the others get
+        // their place in the row in front: "3. Title". A number that is part of the title is
+        // not one: "100 Newbies vs ...", "7 Days", or 4 digits such as a year ("2027 - ...").
+        text: /^\s*(?:\d{1,3}(?:\.| - )|(?:e|ep|episode)\s*\d|s\d{1,2}\s*e\d)/i.test(root.name)
+              ? root.name : "%1. %2".arg(root.number).arg(root.name)
         color: root.playing ? "#5ad2d2" : Kirigami.Theme.textColor
         textFormat: Text.PlainText
         horizontalAlignment: lineCount > 1 ? Text.AlignLeft : Text.AlignHCenter

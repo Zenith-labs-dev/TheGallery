@@ -29,7 +29,7 @@
     </entry>
     <!-- how long that takes, in milliseconds -->
     <entry name="PageTransitionLength" type="Int">
-      <default>350</default>
+      <default>320</default>
       <min>100</min>
       <max>1000</max>
     </entry>

@@ -38,9 +38,12 @@ qt_add_qml_module(library
         ChangePosterDialog.qml
         EpisodeTile.qml
         LibraryView.qml
+        PlayingOutline.qml
+        PosterHalo.qml
         PosterTile.qml
         SeasonTile.qml
         TabLabel.qml
+        TileGlow.qml
         TabLabelBox.qml
         TopBarLayout.qml
         PresetBox.qml
@@ -53,6 +56,7 @@ qt_add_qml_module(library
         FolderKindDialog.qml
         MovieDetailPage.qml
         PageFade.qml
+        SkippedNote.qml
         MoviesInDialog.qml
         GetMoreDialog.qml
         Shop.qml

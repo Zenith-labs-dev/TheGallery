@@ -21,15 +21,12 @@ Item {
     required property Item page
     // off: the pages change at once
     property bool on: true
-    property int length: 350
+    property int length: 320
     // at most this long the old page stays up while the pictures of the new one are read
     readonly property int longestWait: 250
 
     // the change that waits for the picture of the old page
     property var pending: null
-
-    // the new page is there and laid out, still covered: the moment to scroll it
-    signal covered()
 
     function turn(change: var) : void {
         if (!root.on || !root.page.visible || root.width <= 0 || root.height <= 0) {
@@ -140,9 +137,6 @@ Item {
         target: settle.running ? root.Window.window : null
         function onFrameSwapped() {
             settle.drawn += 1
-            if (settle.drawn === 2) {
-                root.covered()
-            }
             if (settle.drawn < 2) {
                 return
             }

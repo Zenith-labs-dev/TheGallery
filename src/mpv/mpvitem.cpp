@@ -483,6 +483,11 @@ void MpvItem::onPropertyChanged(const QString &property, const QVariant &value)
         if (value.toBool()) {
             Q_EMIT eofReached();
         }
+        // (after that: where it led to the next file, that one is loading by now)
+        if (m_atEnd != value.toBool()) {
+            m_atEnd = value.toBool();
+            Q_EMIT atEndChanged();
+        }
 
     } else if (property == MpvProperties::self()->VoConfigured) {
         // needed to ensure the video output is cleared

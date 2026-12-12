@@ -98,28 +98,6 @@ double WatchHistory::progress(const QString &path) const
     return qBound(0.0, entry.value(u"progress"_s).toDouble(0), 1.0);
 }
 
-QString WatchHistory::resumeEpisode(const QStringList &episodePaths) const
-{
-    int last = -1;
-    double lastPlayed = 0;
-    for (int i = 0; i < episodePaths.size(); ++i) {
-        const auto entry = m_entries.value(episodePaths.at(i)).toObject();
-        const double played = entry.value(u"lastPlayed"_s).toDouble();
-        if (played > lastPlayed) {
-            lastPlayed = played;
-            last = i;
-        }
-    }
-    if (last < 0) {
-        return {};
-    }
-    const bool watched = m_entries.value(episodePaths.at(last)).toObject().value(u"watched"_s).toBool();
-    if (watched && last + 1 < episodePaths.size()) {
-        return episodePaths.at(last + 1);
-    }
-    return episodePaths.at(last);
-}
-
 void WatchHistory::load()
 {
     QFile file(filePath());

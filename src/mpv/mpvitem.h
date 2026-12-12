@@ -114,6 +114,9 @@ public:
     // show's last one), not how many files happen to be in its folder.
     Q_PROPERTY(bool libraryEpisode MEMBER m_libraryEpisode NOTIFY libraryEpisodeChanged)
 
+    // playback is at the end of the file (until it is moved back or another file is loaded)
+    Q_PROPERTY(bool atEnd MEMBER m_atEnd NOTIFY atEndChanged)
+
     Q_PROPERTY(double watchLaterPosition READ watchLaterPosition WRITE setWatchLaterPosition NOTIFY watchLaterPositionChanged)
     double watchLaterPosition() const;
     void setWatchLaterPosition(double _watchLaterPosition);
@@ -214,6 +217,7 @@ Q_SIGNALS:
     void positionChanged();
     void watchLaterPositionChanged();
     void libraryEpisodeChanged();
+    void atEndChanged();
     void durationChanged();
     void remainingChanged();
     void pauseChanged();
@@ -292,6 +296,7 @@ private:
 
     double m_watchLaterPosition{0.0};
     bool m_libraryEpisode{false};
+    bool m_atEnd{false};
     bool m_isReady{false};
     QUrl m_currentUrl;
     std::unique_ptr<ChaptersModel> m_chaptersModel;
