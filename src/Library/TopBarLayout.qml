@@ -8,39 +8,64 @@
 import QtQuick
 import QtQuick.Effects
 
-// The order of the things on the library's top bar, and dragging its buttons along it.
+// Where the things on the library's top bar are, and dragging them along it.
 //
-// The bar is a row of "blocks": most are one item, the Presets button is three (it moves with the
-// items that place it). A button's BarDragArea calls begin(), move() and end(); while a button is
-// dragged a picture of it (lifted a little: a shadow, a touch brighter) follows the pointer, the
-// others change places as it passes them (and slide there), the spot it would land on is marked,
-// and let go it glides into that spot. Things that are not shown on a
-// page keep their place in the order.
+// The bar is a row of slots, all the way across it: small slots the size of a small button,
+// and two of them side by side (with the gap between them) are a wide slot. Every "block" of
+// the bar (a button, the page's name, ...) is in slots of its own: a small button in one, a
+// wide button in two, anything else in as many whole slots as it needs (the page's name in
+// whole wide slots), in the middle of them. A block dropped in the left half of the bar is
+// counted from the left edge, one in the right half from the right edge (so that those stay
+// against it, whatever the width of the window). The same spot on every page; where a block
+// is longer on a page than the room it has (a long name), those after it move along.
+//
+// A block's BarDragArea calls begin(), move() and end(). While it is dragged a picture of it
+// (lifted a little: a shadow, a touch brighter) follows the pointer, the empty slots are
+// shown faintly, the one it would drop into is lit, and let go it glides into it. Only
+// slots with room for the whole block are taken: a wide button never goes into a lone
+// small slot, the nearest place with room is lit instead.
 //
 // It lies over the row, and takes no mouse events.
 Item {
     id: root
 
-    // the row (a RowLayout) whose children are ordered
+    // the row whose children are placed (a plain Item: they are put where they go here)
     required property Item row
-    // the blocks in their default order, each: { key: string, items: [Item], geom: [Item] }
-    // (geom: the items that count for where the block is; without it, all of them)
+    // the blocks in their default order, each: { key: string, items: [Item], geom: [Item],
+    // wide: bool, text: Item, passing: bool } (geom: the items that count for where the block
+    // is; without it, all of them. wide: in whole wide slots. text: an item that is made as
+    // wide as the slots, its text in the middle of them. passing: shown only now and then,
+    // as while the library is scanned. shrinks: a wide button that can be just its icon.) The block "spacer" (no items) is where the
+    // ones at the left end and the ones at the right end met in the order of older versions.
     required property var blocks
-    // extra transforms of single items: [{ item: Item, transform: Translate }]
-    property var extras: []
-    // the order that was saved ("": the default one)
+    // the size of a small slot, and the gap between two of them
+    required property real cell
+    required property real gap
+    // how tall the slots are drawn (as the buttons are)
+    required property real slotHeight
+    // where the blocks were saved ("": as the order below, or as they are by default)
     property string saved: ""
+    // the order of an older version of the bar ("": none), taken over while nothing is saved
+    property string legacy: ""
     // blocks that had another key in an older order: { old: new }
     property var renamed: ({})
 
+    readonly property real pitch: cell + gap
     readonly property var defaultOrder: blocks.map(block => block.key)
-    property var order: defaultOrder
-    readonly property bool isDefault: order.join(",") === defaultOrder.join(",")
+
+    // [{ key, side: "L" | "R", cell }], in the order they are placed in (from the left edge for
+    // "L", from the right edge for "R"; at the same slot, in this order)
+    property var spots: []
+    readonly property string spotsText: root.textOf(root.spots)
+    // nothing was saved, by this version or an older one
+    readonly property bool isDefault: root.saved === "" && root.legacy === ""
+    // (an order, not spots yet: each block is put at the slot it takes at the first layout)
+    property bool fixPending: false
 
     // the key of the block that is dragged, "" when none is
     property string dragKey: ""
     readonly property bool dragging: dragKey !== ""
-    // the others slide to their new spots (only for changes of the order, not of the page)
+    // the others slide to their new spots (only when one was dropped, not for a new page)
     property bool sliding: false
 
     // (where in the picture it was taken hold of, and where the pointer is, in the row)
@@ -50,25 +75,44 @@ Item {
     property real ghostX: 0
     property bool landing: false
     readonly property Item dragSpot: root.dragging ? (root.block(root.dragKey).geom ?? root.block(root.dragKey).items)[0] : null
-    property var startOrder: []
-    property bool settling: false
+    property var startSpots: []
     property bool ready: false
 
-    // a button was dropped at a new spot: to be saved
-    signal changed(string order)
+    // where every block that is shown is now: { key: { side, start, cells, x, width } }
+    property var placed: ({})
+    // the bar has no room for all that is on it with the words of its buttons: those that can
+    // be just their icon are (the blocks with shrinks: true)
+    property bool crowded: false
+    // while dragging: the empty slots ([{ x, width }]) and the one it would drop into
+    // ({ side, cell, x, width }, null where there is none)
+    property var freeSlots: []
+    property var target: null
+
+    // a block was dropped at a new spot: to be saved
+    signal changed(string spots)
 
     function block(key: string) : var {
         return root.blocks.find(entry => entry.key === key)
     }
 
-    function indexOf(key: string) : int {
-        return root.order.indexOf(key)
+    function textOf(spots: var) : string {
+        return spots.map(spot => "%1:%2%3".arg(spot.key).arg(spot.side).arg(spot.cell)).join(",")
     }
 
-    // The saved text as an order. An order saved by another version of the bar is kept as far
-    // as it goes: what is no block any more is left out, and a block it does not have comes
-    // right after the one it follows in the default order.
-    function parse(text: string) : var {
+    // An order (of keys, with "spacer" in it) as spots: what is before the spacer from the left
+    // edge, what is after it from the right edge, each right after the one before it.
+    function fromOrder(keys: var) : var {
+        const at = keys.indexOf("spacer")
+        const left = at < 0 ? keys : keys.slice(0, at)
+        const right = at < 0 ? [] : keys.slice(at + 1)
+        return left.map(key => ({ key: key, side: "L", cell: 0 }))
+                   .concat(right.slice().reverse().map(key => ({ key: key, side: "R", cell: 0 })))
+    }
+
+    // An order saved by an older version as the keys of today. Kept as far as it goes: what
+    // is no block any more is left out, and a block it does not have comes right after the
+    // one it follows in the default order.
+    function parseOrder(text: string) : var {
         const keys = []
         for (const part of text.split(",")) {
             const key = root.renamed[part.trim()] ?? part.trim()
@@ -87,66 +131,250 @@ Item {
         return keys
     }
 
-    // puts the row's children in the order
-    function apply(keys: var) : void {
-        let last = null
-        for (const key of keys) {
-            for (const item of root.block(key).items) {
-                if (last !== null) {
-                    ItemOrder.stackAfter(item, last)
-                }
-                last = item
+    // The saved spots ("key:L3,..."). A block it does not have goes where it is by default:
+    // right next to the one before it in the default order, if that is on the same side.
+    function parseSpots(text: string) : var {
+        const spots = []
+        for (const part of text.split(",")) {
+            const match = /^(.+):([LR])(\d+)$/.exec(part.trim())
+            if (match === null) {
+                continue
+            }
+            const key = root.renamed[match[1]] ?? match[1]
+            if (key !== "spacer" && root.defaultOrder.includes(key) && !spots.some(spot => spot.key === key)) {
+                spots.push({ key: key, side: match[2], cell: Number(match[3]) })
             }
         }
+        if (spots.length === 0) {
+            return root.fromOrder(root.defaultOrder)
+        }
+        const byDefault = root.fromOrder(root.defaultOrder)
+        root.defaultOrder.forEach((key, index) => {
+            if (key === "spacer" || spots.some(spot => spot.key === key)) {
+                return
+            }
+            const side = byDefault.find(spot => spot.key === key).side
+            const before = spots.findIndex(spot => spot.key === root.defaultOrder[index - 1] && spot.side === side)
+            const spot = { key: key, side: side, cell: before < 0 ? 0 : spots[before].cell }
+            if (before < 0) {
+                // (the first of its side: at its edge)
+                if (side === "L") {
+                    spots.unshift(spot)
+                } else {
+                    spots.push(spot)
+                }
+            } else {
+                // (from the right edge the one before it is the next one in the list)
+                spots.splice(side === "L" ? before + 1 : before, 0, spot)
+            }
+        })
+        return spots
     }
 
-    function setOrder(keys: var, slide: bool) : void {
-        if (keys.join(",") === root.order.join(",")) {
+    function load() : void {
+        if (root.saved !== "") {
+            root.spots = root.parseSpots(root.saved)
+        } else {
+            root.spots = root.fromOrder(root.parseOrder(root.legacy))
+            root.fixPending = true
+        }
+        root.relayout()
+    }
+
+    // The spots of an order (every block of a side at its edge, each right after the one
+    // before it) as fixed slots: each block that is shown at the slot it is in now, and one
+    // that is not shown on this page at the slot of the next one that is (just before it), so
+    // that on the other pages they come in the same order as they did.
+    function fixedSpots(spots: var, placed: var) : var {
+        const result = spots.map(spot => ({ key: spot.key, side: spot.side, cell: spot.cell }))
+        for (const side of ["L", "R"]) {
+            let upcoming = 0
+            for (const key in placed) {
+                if (placed[key].side === side) {
+                    upcoming = Math.max(upcoming, placed[key].start + placed[key].cells)
+                }
+            }
+            for (let i = result.length - 1; i >= 0; --i) {
+                if (result[i].side !== side) {
+                    continue
+                }
+                const spot = placed[result[i].key]
+                if (spot !== undefined) {
+                    upcoming = spot.start
+                }
+                result[i].cell = upcoming
+            }
+        }
+        return result
+    }
+
+    // the items of a block that are shown and have a width, and how wide they are side by side
+    function shownItems(entry: var) : var {
+        return entry.items.filter(item => item.visible && root.naturalWidth(entry, item) > 0)
+    }
+
+    function naturalWidth(entry: var, item: Item) : real {
+        return item === entry.text ? item.implicitWidth : item.width
+    }
+
+    function contentWidth(entry: var) : real {
+        const items = root.shownItems(entry)
+        return items.reduce((total, item) => total + root.naturalWidth(entry, item), 0) + Math.max(0, items.length - 1) * root.gap
+    }
+
+    // how many small slots a block takes (0: it is not shown)
+    function cellsOf(entry: var) : int {
+        const width = root.contentWidth(entry)
+        if (width <= 0) {
+            return 0
+        }
+        // (a little slack: a wide button is exactly two)
+        const slots = (width + root.gap) / root.pitch - 0.01
+        return entry.wide ? 2 * Math.max(1, Math.ceil(slots / 2)) : Math.max(1, Math.ceil(slots))
+    }
+
+    // where the slots of a side start, from its edge
+    function slotX(side: string, start: int, cells: int) : real {
+        return side === "L" ? start * root.pitch : root.row.width - (start + cells) * root.pitch + root.gap
+    }
+
+    // Where every block that is shown goes: { placed: { key: spot }, fits: bool }. Each in
+    // their order at its spot, or right after the one before it where that one is longer;
+    // where those from the left edge would run into those at the right edge (or past the
+    // bar), they go back into empty slots before them, in the same order. fits: false where
+    // even that is not room enough. (steady: without the ones shown only for a while; full:
+    // the buttons that can be just their icon counted with their word)
+    function placements(steady: bool, full: bool) : var {
+        const placed = {}
+        const runs = { L: [], R: [] }
+        for (const side of ["R", "L"]) {
+            let next = 0
+            for (const spot of root.spots) {
+                const entry = root.block(spot.key)
+                if (spot.side !== side || entry === undefined || (steady && entry.passing)) {
+                    continue
+                }
+                const cells = full && entry.shrinks && root.cellsOf(entry) > 0 ? 2 : root.cellsOf(entry)
+                if (cells === 0) {
+                    continue
+                }
+                const start = Math.max(spot.cell, next)
+                next = start + cells
+                runs[side].push({ key: spot.key, start: start, cells: cells })
+            }
+        }
+        let rightStart = root.row.width + root.gap
+        for (const run of runs.R) {
+            rightStart = Math.min(rightStart, root.slotX("R", run.start, run.cells))
+        }
+        // (the slots from the left edge that end before those)
+        let cap = Math.floor((rightStart + 0.01) / root.pitch)
+        const forward = runs.L.map(run => run.start)
+        for (let i = runs.L.length - 1; i >= 0; --i) {
+            runs.L[i].start = Math.min(runs.L[i].start, cap - runs.L[i].cells)
+            cap = runs.L[i].start
+        }
+        const fits = runs.L.length === 0 || runs.L[0].start >= 0
+        let push = 0
+        if (!fits) {
+            // (no room for both ends: as they were, and those at the right move along)
+            runs.L.forEach((run, i) => run.start = forward[i])
+            const last = runs.L[runs.L.length - 1]
+            push = Math.max(0, (last.start + last.cells) * root.pitch - rightStart)
+        }
+        for (const side of ["L", "R"]) {
+            for (const run of runs[side]) {
+                placed[run.key] = { side: side, start: run.start, cells: run.cells,
+                                    x: root.slotX(side, run.start, run.cells) + (side === "R" ? push : 0),
+                                    width: run.cells * root.pitch - root.gap }
+            }
+        }
+        return { placed: placed, fits: fits }
+    }
+
+    // Puts every block that is shown in its slots.
+    function relayout() : void {
+        if (root.row === null || root.cell <= 0) {
             return
         }
-        if (slide) {
-            root.sliding = true
-            slideEnd.restart()
+        if (root.fixPending && root.row.width > 0) {
+            root.fixPending = false
+            root.spots = root.fixedSpots(root.spots, root.placements(true, false).placed)
         }
-        root.apply(keys)
-        root.order = keys
-    }
-
-    // where a block is in the row: { shown, left, right, centre }
-    function place(key: string) : var {
-        const entry = root.block(key)
-        let left = Infinity
-        let right = -Infinity
-        for (const item of (entry.geom ?? entry.items)) {
-            if (item.visible) {
-                left = Math.min(left, item.x)
-                right = Math.max(right, item.x + item.width)
+        // (the buttons that can be just their icon are, where there is no room for their word)
+        root.crowded = !root.placements(true, true).fits
+        const placed = root.placements(false, false).placed
+        for (const key in placed) {
+            const entry = root.block(key)
+            const spot = placed[key]
+            if (entry.text) {
+                entry.text.width = spot.width
+            }
+            const items = root.shownItems(entry)
+            let x = spot.x + Math.round((spot.width - root.contentWidth(entry)) / 2)
+            for (const item of entry.items) {
+                item.y = Math.round((root.row.height - item.height) / 2)
+                if (items.includes(item)) {
+                    item.x = item === entry.text ? spot.x : x
+                    x += (item === entry.text ? spot.width : item.width) + root.gap
+                } else {
+                    item.x = x
+                }
             }
         }
-        return { shown: left <= right, left: left, right: right, centre: (left + right) / 2 }
+        root.placed = placed
     }
 
-    // the next block that is shown, to the left (step -1) or to the right (step 1) of the dragged one
-    function neighbour(step: int) : string {
-        for (let i = root.indexOf(root.dragKey) + step; i >= 0 && i < root.order.length; i += step) {
-            if (root.place(root.order[i]).shown) {
-                return root.order[i]
+    // everything that is shown is inside the bar
+    function fits() : bool {
+        for (const key in root.placed) {
+            const spot = root.placed[key]
+            if (spot.x < -0.5 || spot.x + spot.width > root.row.width + 0.5) {
+                return false
             }
         }
-        return ""
+        return true
+    }
+
+    // the slots of a side that have room for a block of so many cells, and are empty
+    // (but for the dragged block itself)
+    function emptySlots(cells: int) : var {
+        const found = []
+        // The left half is the left edge's, the right half the right edge's: the small slots
+        // from the left edge go as far as the middle, those from the right edge start after
+        // them (where the two meet, the gap is a little wider: up to one more slot).
+        const seam = Math.floor((root.row.width / 2 - root.cell / 2) / root.pitch) * root.pitch + root.cell
+        const taken = Object.keys(root.placed).filter(key => key !== root.dragKey).map(key => root.placed[key])
+        for (const side of ["L", "R"]) {
+            for (let start = 0; ; ++start) {
+                const x = root.slotX(side, start, cells)
+                const width = cells * root.pitch - root.gap
+                if (x < -0.5 || x + width > root.row.width + 0.5) {
+                    break
+                }
+                if (side === "L" ? x + width > seam + 0.5 : x < seam + root.gap - 0.5) {
+                    continue
+                }
+                if (!taken.some(spot => x < spot.x + spot.width - 0.5 && x + width > spot.x + 0.5)) {
+                    found.push({ side: side, cell: start, x: x, width: width })
+                }
+            }
+        }
+        return found
     }
 
     function begin(key: string, grabX: real) : void {
-        if (root.dragging || root.block(key) === undefined) {
+        if (root.dragging || root.block(key) === undefined || root.placed[key] === undefined) {
             return
         }
-        slideEnd.stop()
-        root.startOrder = root.order.slice()
+        land.stop()
+        root.startSpots = root.spots.slice()
         root.grabX = grabX
         root.landing = false
         root.dragKey = key
         root.ghostX = root.dragSpot.x
-        root.sliding = true
+        root.freeSlots = root.emptySlots(1)
+        root.target = null
     }
 
     // the pointer, in the row's coordinates
@@ -156,45 +384,39 @@ Item {
         }
         root.pointerX = x
         root.ghostX = Math.max(0, Math.min(root.row.width - root.dragSpot.width, x - root.grabX))
-        if (root.settling) {
-            // (the row is still being laid out after the last change of places)
-            return
-        }
-        // its edge past the middle of the one next to it: they change places
-        const next = root.neighbour(1)
-        const previous = root.neighbour(-1)
-        let keys = null
-        if (next !== "" && root.ghostX + root.dragSpot.width > root.place(next).centre) {
-            keys = root.order.filter(key => key !== root.dragKey)
-            keys.splice(keys.indexOf(next) + 1, 0, root.dragKey)
-        } else if (previous !== "" && root.ghostX < root.place(previous).centre) {
-            keys = root.order.filter(key => key !== root.dragKey)
-            keys.splice(keys.indexOf(previous), 0, root.dragKey)
-        }
-        if (keys !== null) {
-            root.apply(keys)
-            root.order = keys
-            root.settling = true
-            settle.restart()
-        }
-    }
-
-    // everything that is shown is inside the bar
-    function fits() : bool {
-        for (const entry of root.blocks) {
-            for (const item of entry.items) {
-                if (item.visible && item.width > 0 && (item.x < -0.5 || item.x + item.width > root.row.width + 0.5)) {
-                    return false
-                }
+        // the slots it is in: as far from the picture as the slots are from the button now
+        const own = root.placed[root.dragKey]
+        const centre = root.ghostX - (root.dragSpot.x - own.x) + own.width / 2
+        let best = null
+        for (const slot of root.emptySlots(own.cells)) {
+            if (best === null || Math.abs(slot.x + slot.width / 2 - centre) < Math.abs(best.x + best.width / 2 - centre)) {
+                best = slot
             }
         }
-        return true
+        root.target = best
     }
 
     function end() : void {
         if (!root.dragging || root.landing) {
             return
         }
+        if (root.target === null) {
+            root.cancel()
+            return
+        }
+        // in its slot: before the others of that side at the same spot or further along
+        const target = root.target
+        const spots = root.spots.filter(spot => spot.key !== root.dragKey)
+        let at = spots.findIndex(spot => spot.side === target.side && spot.cell >= target.cell)
+        if (at < 0) {
+            const last = spots.map(spot => spot.side).lastIndexOf(target.side)
+            at = last < 0 ? (target.side === "L" ? 0 : spots.length) : last + 1
+        }
+        spots.splice(at, 0, { key: root.dragKey, side: target.side, cell: target.cell })
+        root.sliding = true
+        slideEnd.restart()
+        root.spots = spots
+        root.relayout()
         // it glides into its spot, then it is the button again
         root.landing = true
         land.to = root.dragSpot.x
@@ -206,48 +428,76 @@ Item {
             return
         }
         land.stop()
-        settle.stop()
-        root.settling = false
         root.landing = false
-        root.apply(root.startOrder)
-        root.order = root.startOrder
+        root.spots = root.startSpots
+        root.relayout()
         root.dragKey = ""
-        slideEnd.restart()
+        root.target = null
     }
 
     function reset() : void {
-        root.setOrder(root.defaultOrder, true)
+        root.sliding = true
+        slideEnd.restart()
+        root.spots = root.fromOrder(root.defaultOrder)
+        root.fixPending = true
+        root.relayout()
         root.changed("")
+    }
+
+    function later() : void {
+        if (root.ready) {
+            Qt.callLater(root.relayout)
+        }
     }
 
     onSavedChanged: {
         if (root.ready && !root.dragging) {
-            root.setOrder(root.parse(root.saved), true)
+            root.load()
+        }
+    }
+    onCellChanged: later()
+    onGapChanged: later()
+
+    Connections {
+        target: root.row
+
+        function onWidthChanged() {
+            root.later()
+        }
+        function onHeightChanged() {
+            root.later()
         }
     }
 
     Component.onCompleted: {
-        // every item of the bar can slide to a new spot
+        // every item of the bar can slide to a new spot, and is placed again when it changes
         for (const entry of root.blocks) {
             for (const item of entry.items) {
                 const slide = slideComponent.createObject(root, { item: item })
-                const extra = root.extras.filter(one => one.item === item).map(one => one.transform)
-                item.transform = extra.concat([slide])
+                item.transform = [slide]
+                watchComponent.createObject(root, { target: item })
             }
         }
-        const keys = root.parse(root.saved)
-        root.apply(keys)
-        root.order = keys
         root.ready = true
+        root.load()
     }
 
-    Timer {
-        id: settle
+    Component {
+        id: watchComponent
 
-        interval: 20
-        onTriggered: {
-            root.settling = false
-            root.move(root.pointerX)
+        Connections {
+            function onVisibleChanged() {
+                root.later()
+            }
+            function onWidthChanged() {
+                root.later()
+            }
+            function onImplicitWidthChanged() {
+                root.later()
+            }
+            function onHeightChanged() {
+                root.later()
+            }
         }
     }
 
@@ -259,19 +509,17 @@ Item {
         duration: 130
         easing.type: Easing.OutCubic
         onFinished: {
-            settle.stop()
-            root.settling = false
             if (!root.fits()) {
                 // no room for it there: back to where it came from
-                root.apply(root.startOrder)
-                root.order = root.startOrder
+                root.spots = root.startSpots
+                root.relayout()
             }
-            const moved = root.order.join(",") !== root.startOrder.join(",")
+            const moved = root.spotsText !== root.textOf(root.startSpots)
             root.landing = false
             root.dragKey = ""
-            slideEnd.restart()
+            root.target = null
             if (moved) {
-                root.changed(root.isDefault ? "" : root.order.join(","))
+                root.changed(root.spotsText)
             }
         }
     }
@@ -283,8 +531,8 @@ Item {
         onTriggered: root.sliding = false
     }
 
-    // an item's way to its new spot: it is put there at once by the row, and shown where it was,
-    // then moved over
+    // an item's way to its new spot: it is put there at once, and shown where it was, then
+    // moved over
     Component {
         id: slideComponent
 
@@ -320,24 +568,36 @@ Item {
         }
     }
 
-    // Where the dragged button lands: a thin bright line in the middle of the room kept for it.
-    // (Not a frame or a patch of the button's size: next to the button under the pointer that
-    // reads as its outline left behind.)
-    Rectangle {
-        readonly property Item spot: root.dragSpot
+    // While a block is dragged: the empty slots, faint, and the one it would drop into, lit.
+    // (None of it is there otherwise: the bar looks as it always does.)
+    Repeater {
+        model: root.dragging && !root.landing ? root.freeSlots : []
 
-        visible: spot !== null && !root.landing
-        x: spot ? spot.x + (spot.width - width) / 2 : 0
-        y: spot ? spot.y + 2 : 0
-        width: 2
-        height: spot ? spot.height - 4 : 0
-        radius: 1
-        color: Qt.rgba(1, 1, 1, 0.8)
+        Rectangle {
+            required property var modelData
 
-        Behavior on x {
-            enabled: root.dragging
-            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+            x: modelData.x
+            y: Math.round((root.height - height) / 2)
+            width: modelData.width
+            height: root.slotHeight
+            radius: 4
+            color: Qt.rgba(1, 1, 1, 0.03)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.12)
         }
+    }
+
+    // (the lit one: under the picture of the block, and its edge over it, to be seen there too)
+    Rectangle {
+        id: lit
+
+        visible: root.dragging && !root.landing && root.target !== null
+        x: root.target ? root.target.x : 0
+        y: Math.round((root.height - height) / 2)
+        width: root.target ? root.target.width : 0
+        height: root.slotHeight
+        radius: 4
+        color: Qt.rgba(1, 1, 1, 0.14)
     }
 
     // (The lift's effect, drawn once at the start, next to nothing of it to see: without it the
@@ -410,5 +670,17 @@ Item {
             shadowVerticalOffset: 3
             autoPaddingEnabled: true
         }
+    }
+
+    Rectangle {
+        visible: lit.visible
+        x: lit.x
+        y: lit.y
+        width: lit.width
+        height: lit.height
+        radius: lit.radius
+        color: "transparent"
+        border.width: 2
+        border.color: Qt.rgba(1, 1, 1, 0.75)
     }
 }

@@ -351,7 +351,7 @@ Item {
     // the bar (and the things under it start below this)
     readonly property real topHeight: libraryToolBar.height
     // the outline of the top bar's buttons: one height for all of them, a text button's
-    readonly property real barButtonHeight: backButton.implicitHeight
+    readonly property real barButtonHeight: rescanMeasure.implicitHeight
 
     // How large the top bar is: 1 as it was made, up to 2.5 times that (its bottom edge is
     // dragged; one size for every page). Everything on it grows with it, drawn at that size.
@@ -369,6 +369,61 @@ Item {
 
         level: 2
         visible: false
+    }
+
+    // The bar's buttons come in two sizes: wide ones with a word (Back, Donate, Rescan, Add), as
+    // wide as the widest of them is as the style makes it, so that no word is cut; and small ones
+    // with just an icon (and the wide ones with just their icon, where the bar is short of room),
+    // half of that. All as tall as the buttons are, and they grow with the bar.
+    // Two small ones side by side, with the gap between them, are as wide as a wide one: the
+    // slots of the bar (see TopBarLayout) are these two sizes.
+    readonly property real barGap: Math.round(5 * barZoom)
+    readonly property real barSmallWidth: Math.ceil((Math.max(backMeasure.implicitWidth, donateMeasure.implicitWidth, rescanMeasure.implicitWidth,
+                                                              addFolderMeasure.implicitWidth) - barGap) / 2)
+    readonly property real barWideWidth: barSmallWidth * 2 + barGap
+    // the icons of the wide buttons, as the style draws them
+    readonly property real barWideIconSize: barIconSize > 0 ? barIconSize : 24
+
+    // (never seen: the wide buttons as the style makes them, to know how wide they are)
+    Item {
+        visible: false
+
+        ToolButton {
+            id: backMeasure
+
+            font.pointSize: root.barFontSize
+            icon.width: root.barIconSize
+            icon.height: root.barIconSize
+            icon.name: backButton.icon.name
+            text: backButton.text
+        }
+
+        ToolButton {
+            id: donateMeasure
+
+            font.pointSize: root.barFontSize
+            text: donateButton.text
+        }
+
+        ToolButton {
+            id: rescanMeasure
+
+            font.pointSize: root.barFontSize
+            icon.width: root.barIconSize
+            icon.height: root.barIconSize
+            icon.name: rescanButton.icon.name
+            text: rescanButton.text
+        }
+
+        ToolButton {
+            id: addFolderMeasure
+
+            font.pointSize: root.barFontSize
+            icon.width: root.barIconSize
+            icon.height: root.barIconSize
+            icon.name: addFolderButton.icon.name
+            text: addFolderButton.text
+        }
     }
 
     // Where a file is in the library, whatever page is open:
@@ -1291,7 +1346,7 @@ Item {
                 onPressed: mouse => {
                     const spot = mapToItem(toolRow, mouse.x, mouse.y)
                     const under = toolRow.childAt(spot.x, spot.y)
-                    mouse.accepted = under === null || under === eleganceSpacer
+                    mouse.accepted = under === null
                 }
                 onClicked: barMenu.popup()
             }
@@ -1342,18 +1397,21 @@ Item {
                 }
             }
 
-            RowLayout {
+            // (its things are put in their slots by topBar below)
+            Item {
                 id: toolRow
 
                 anchors.fill: parent
-                spacing: Math.round(5 * root.barZoom)
 
-                ToolButton {
+                BarButton {
                     id: backButton
 
                     font.pointSize: root.barFontSize
                     icon.width: root.barIconSize
                     icon.height: root.barIconSize
+                    iconSize: root.barWideIconSize
+                    implicitWidth: display === AbstractButton.IconOnly ? root.barSmallWidth : root.barWideWidth
+                    implicitHeight: root.barButtonHeight
 
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "back"; bar: topBar }
@@ -1361,7 +1419,8 @@ Item {
                     text: KI18n.i18nc("@action:button go back one level in the library", "Back")
                     icon.name: "go-previous"
                     visible: root.currentTitle !== null || root.currentCategory !== null || root.eleganceOpen
-                    display: libraryToolBar.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+                    // (just its icon in a very narrow window, or where the bar has no room for its word)
+                    display: libraryToolBar.narrow || topBar.crowded ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                     // A single click. The short lock makes a fast double-click go back exactly one level.
                     onClicked: {
                         if (root.navigationAllowed()) {
@@ -1386,18 +1445,15 @@ Item {
                               : KI18n.i18nc("@title", "Library")
                     textFormat: Text.PlainText
                     level: 2
-                    elide: Text.ElideRight
-                    leftPadding: Math.round(Kirigami.Units.largeSpacing * root.barZoom)
+                    // (in the middle of its slots: as wide as they are, see topBar)
+                    horizontalAlignment: Text.AlignHCenter
                     // (in a very narrow window a show's page has no room for its name: only "…" was
                     // left of it, and the bar's controls need that room)
                     // (and on the Presets page the word is to the right of its button)
                     visible: !root.eleganceOpen && !(libraryToolBar.narrow && root.showPageShown && root.seasonFoldersShown)
-                    Layout.minimumWidth: Kirigami.Units.gridUnit * 2 * root.barZoom
-                    // the controls come right after the title, what is left of the bar is after them
-                    // (in a very narrow window it is cut short, the controls come first)
-                    Layout.maximumWidth: root.folderPageShown
-                                         ? root.width * (libraryToolBar.narrow ? (root.showPageShown ? 0.07 : 0.15) : 0.6)
-                                         : root.width * 0.4
+
+                    // (moved along the bar like a button; it is no button, a click does nothing)
+                    BarDragArea { key: "title"; bar: topBar; isButton: false }
                 }
 
                 // How many per row ("Movies per row", "Shows per row", "Episodes per row"), and on a
@@ -1695,8 +1751,6 @@ Item {
                     onChosen: count => root.setSeasonLayout("columns", count)
                     compact: libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 64
                     visible: root.folderPageShown
-                    Layout.minimumWidth: implicitWidth
-                    Layout.leftMargin: libraryToolBar.narrow ? 0 : Math.round(Kirigami.Units.largeSpacing * root.barZoom)
                 }
 
                 // The look of the season folders: two joined boxes, Plain and Labelled ("SE 01").
@@ -1710,33 +1764,17 @@ Item {
                     visible: root.showPageShown && !perRowButton.episodes
                     applies: root.presetOn(root.currentTitle)
                     compact: libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * (root.showPageShown ? 64 : 40)
-                    Layout.minimumWidth: implicitWidth
-                    Layout.leftMargin: libraryToolBar.narrow ? 0 : Math.round(Kirigami.Units.largeSpacing * 2 * root.barZoom)
-                }
-
-                // (where the Elegance button would start with no gap before it; and, never seen, the
-                // button with its word, to know how wide that is)
-                Item {
-                    id: eleganceAnchor
-
-                    implicitWidth: 0
-                    implicitHeight: 1
-
-                    EleganceButton {
-                        id: eleganceMeasure
-
-                        visible: false
-                    }
                 }
 
                 // Straight to the Elegance page, from every page; shown as selected there, and
-                // clicked again (or Back) it returns to where you were. It comes after the
-                // Plain / SE 01 control, about two inches from it; on the pages without that
-                // control it takes the spot it has on the first page, so it does not jump around.
-                // Where the bar is short of room the gap gives way first, then the word (just
-                // the diamond is left), so that it is never pushed out of the window.
+                // clicked again (or Back) it returns to where you were. In its slot on every page
+                // (see topBar), so it does not jump around.
                 EleganceButton {
                     id: eleganceButton
+
+                    // (one of the bar's small buttons)
+                    implicitWidth: root.barSmallWidth
+                    implicitHeight: root.barButtonHeight
 
                     font.pointSize: root.barFontSize
                     icon.width: root.barIconSize
@@ -1747,62 +1785,8 @@ Item {
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "brush"; bar: topBar }
 
-                    readonly property real least: Math.round(Kirigami.Units.largeSpacing * root.barZoom)
-                    // Where it was dragged to on the bar (see TopBarLayout): right of the bar's
-                    // empty stretch it is one of the buttons there, with no gap of its own; and
-                    // the gap after the Plain / SE 01 control is only for the spot right after it.
-                    readonly property bool onRight: topBar.indexOf("brush") > topBar.indexOf("spacer")
-                    readonly property bool afterLabels: topBar.order[topBar.indexOf("brush") - 1] === "tabLabel"
-                    // On the Presets page it is held where it was. Right of the empty stretch
-                    // that is a shift of what is drawn (the row places it from the right there),
-                    // as long as nothing else is at that spot.
-                    readonly property real heldShift: {
-                        if (!root.eleganceOpen || !onRight) {
-                            return 0
-                        }
-                        const left = root.eleganceHeldX - toolRow.spacing
-                        const right = root.eleganceHeldX + width + elegancePageName.width + toolRow.spacing * 2
-                        const mine = [eleganceAnchor, eleganceButton, elegancePageName, eleganceSpacer]
-                        for (const item of toolRow.children) {
-                            if (!mine.includes(item) && item.visible && item.width > 0 && item.x < right && item.x + item.width > left) {
-                                return 0
-                            }
-                        }
-                        return root.eleganceHeldX - x
-                    }
-                    // what the things after it on the bar need
-                    readonly property real rightWidth: {
-                        // (the order of the bar: the row's children follow it)
-                        const order = topBar.order
-                        let total = 0
-                        let after = false
-                        for (const item of toolRow.children) {
-                            if (after && item.visible && item !== eleganceSpacer) {
-                                const preferred = item.Layout.preferredWidth > 0 ? item.Layout.preferredWidth : item.implicitWidth
-                                total += preferred + item.Layout.leftMargin + item.Layout.rightMargin + toolRow.spacing
-                            }
-                            after = after || item === elegancePageName
-                        }
-                        return total
-                    }
-                    // the room between the controls on the left and the things on the right
-                    readonly property real room: toolRow.width - eleganceAnchor.x - rightWidth - toolRow.spacing * 2
-                    // the gap that is wanted
-                    readonly property real wanted: root.eleganceOpen
-                        ? root.eleganceHeldX - eleganceAnchor.x - toolRow.spacing
-                        : root.homeShown
-                          // (the first page: right after what is before it, wherever it is on the bar)
-                          ? least
-                          : tabLabelBox.visible && afterLabels
-                            ? root.eleganceGap - toolRow.spacing * 2
-                            : root.eleganceHomeX - eleganceAnchor.x - toolRow.spacing
-
                     selected: root.eleganceOpen
-                    compact: !onRight && room < eleganceMeasure.implicitWidth + least
-                    // (held in its place on the Presets page, whatever is left of it)
-                    Layout.leftMargin: onRight ? 0
-                                               : root.eleganceOpen ? wanted : Math.max(Math.min(wanted, room - implicitWidth), compact ? 0 : least)
-                    Layout.bottomMargin: root.eleganceOpen ? root.eleganceHeldBottom : 0
+                    // (where it is on the first page: the player's bar has its button there too)
                     onXChanged: {
                         if (root.homeShown) {
                             root.eleganceHomeX = x
@@ -1829,13 +1813,6 @@ Item {
                     visible: root.eleganceOpen
                     text: "Presets"
                     level: 2
-                    Layout.bottomMargin: root.eleganceHeldBottom
-                }
-
-                Item {
-                    id: eleganceSpacer
-
-                    Layout.fillWidth: true
                 }
 
                 // icon presets of the show that is open: its switch and "Save as preset"
@@ -1854,8 +1831,6 @@ Item {
                     onSaveRequested: presetSaveDialog.openFor(root.presetOf(root.currentTitle), PresetEquip.seasonRanges(root.currentTitle),
                                                               root.ownPresetName(root.currentTitle))
                     onEquipRequested: (packId, packLabel) => presetEquipDialog.openFor(root.currentTitle.name, root.currentTitle.path, packId, packLabel)
-                    Layout.minimumWidth: implicitWidth
-                    Layout.rightMargin: libraryToolBar.narrow ? 0 : Math.round(Kirigami.Units.largeSpacing * root.barZoom)
                 }
 
                 Label {
@@ -1872,8 +1847,8 @@ Item {
 
                     running: library.scanning || posters.busy
                     visible: running
-                    Layout.preferredHeight: Math.round(Kirigami.Units.iconSizes.medium * root.barZoom)
-                    Layout.preferredWidth: Layout.preferredHeight
+                    width: Math.round(Kirigami.Units.iconSizes.medium * root.barZoom)
+                    height: width
                 }
 
                 // "Get more": the panel to look for more of what this category holds, under it
@@ -1902,12 +1877,15 @@ Item {
                     }
                 }
 
-                ToolButton {
+                BarButton {
                     id: rescanButton
 
                     font.pointSize: root.barFontSize
                     icon.width: root.barIconSize
                     icon.height: root.barIconSize
+                    iconSize: root.barWideIconSize
+                    implicitWidth: display === AbstractButton.IconOnly ? root.barSmallWidth : root.barWideWidth
+                    implicitHeight: root.barButtonHeight
 
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "rescan"; bar: topBar }
@@ -1915,35 +1893,47 @@ Item {
                     text: KI18n.i18nc("@action:button scan the library folders again", "Rescan")
                     icon.name: "view-refresh"
                     // just the icon in a very narrow window, so that the bar still fits
-                    display: libraryToolBar.narrow || (librarySwitcher.visible && libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 58)
+                    display: libraryToolBar.narrow || topBar.crowded || (librarySwitcher.visible && libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 58)
                              ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                     visible: root.homeShown
                     enabled: !library.scanning
                     onClicked: library.refresh()
                 }
 
-                ToolButton {
+                BarButton {
                     id: addFolderButton
 
                     font.pointSize: root.barFontSize
                     icon.width: root.barIconSize
                     icon.height: root.barIconSize
+                    iconSize: root.barWideIconSize
+                    implicitWidth: display === AbstractButton.IconOnly ? root.barSmallWidth : root.barWideWidth
+                    implicitHeight: root.barButtonHeight
 
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "addFolder"; bar: topBar }
 
-                    text: KI18n.i18nc("@action:button", "Add Folder…")
+                    // (short, so that it fits the size of the wide buttons; the whole name is in its tooltip)
+                    text: KI18n.i18nc("@action:button add a folder to the library", "Add")
                     icon.name: "folder-add"
                     // just the icon in a very narrow window, so that the bar still fits
-                    display: libraryToolBar.narrow || (librarySwitcher.visible && libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 58)
+                    display: libraryToolBar.narrow || topBar.crowded || (librarySwitcher.visible && libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 58)
                              ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                     visible: root.homeShown
                     onClicked: folderDialog.open()
+
+                    ToolTip.text: KI18n.i18nc("@info:tooltip", "Add Folder")
+                    ToolTip.visible: hovered && !topBar.dragging
+                    ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
                 // "Getting your movies in": what turning discs into files needs
                 ToolButton {
                     id: moviesInButton
+
+                    // (one of the bar's small buttons)
+                    implicitWidth: root.barSmallWidth
+                    implicitHeight: root.barButtonHeight
 
                     font.pointSize: root.barFontSize
                     icon.width: root.barIconSize
@@ -1990,8 +1980,9 @@ Item {
                     BarOutline { barHeight: root.barButtonHeight }
 
                     visible: root.hoverLevel !== ""
-                    implicitWidth: Math.round((Tuning.values.gearSize + Kirigami.Units.largeSpacing * 2) * root.barZoom)
-                    implicitHeight: implicitWidth
+                    // (one of the bar's small buttons)
+                    implicitWidth: root.barSmallWidth
+                    implicitHeight: root.barButtonHeight
 
                     // Gallery Dark: "menu highlight"
                     Rectangle {
@@ -2049,12 +2040,15 @@ Item {
                 }
 
                 // "Donate": on every page of the library, just left of the gear
-                ToolButton {
+                BarButton {
                     id: donateButton
 
                     font.pointSize: root.barFontSize
                     icon.width: root.barIconSize
                     icon.height: root.barIconSize
+                    iconSize: root.barWideIconSize
+                    implicitWidth: display === AbstractButton.IconOnly ? root.barSmallWidth : root.barWideWidth
+                    implicitHeight: root.barButtonHeight
 
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "donate"; bar: topBar }
@@ -2074,8 +2068,9 @@ Item {
                     BarOutline { barHeight: root.barButtonHeight }
 
                     visible: root.homeShown
-                    implicitWidth: Math.round((Tuning.values.gearSize + Kirigami.Units.largeSpacing * 2) * root.barZoom)
-                    implicitHeight: implicitWidth
+                    // (one of the bar's small buttons)
+                    implicitWidth: root.barSmallWidth
+                    implicitHeight: root.barButtonHeight
 
                     // Gallery Dark: "menu highlight"
                     Rectangle {
@@ -2123,55 +2118,47 @@ Item {
                 }
             }
 
-            // (the Presets button held in its place on the Presets page, and the page's name with it)
-            Translate {
-                id: brushShift
-
-                x: eleganceButton.heldShift
-            }
-
-            Translate {
-                id: pageNameShift
-
-                x: eleganceButton.heldShift
-            }
-
-            // The order of the bar: its buttons are dragged along it (pressed and held first),
-            // the order is kept, and is the same on every page.
+            // The slots of the bar: its buttons (and the page's name) are dragged along it (pressed
+            // and held first) into the slots, and stay there, the same on every page.
             TopBarLayout {
                 id: topBar
 
                 anchors.fill: toolRow
                 row: toolRow
                 blocks: [
-                    { key: "back", items: [backButton] },
-                    { key: "title", items: [barTitle] },
+                    { key: "back", items: [backButton], shrinks: true },
+                    { key: "title", items: [barTitle], wide: true, text: barTitle },
                     { key: "perRow", items: [perRowButton] },
                     { key: "columns", items: [columnsToggle] },
                     { key: "tabLabel", items: [tabLabelBox] },
-                    { key: "brush", items: [eleganceAnchor, eleganceButton, elegancePageName], geom: [eleganceButton, elegancePageName] },
-                    { key: "spacer", items: [eleganceSpacer] },
+                    { key: "brush", items: [eleganceButton, elegancePageName] },
+                    { key: "spacer", items: [] },
                     { key: "presetBox", items: [presetBox] },
-                    { key: "fetching", items: [fetchingLabel] },
-                    { key: "busy", items: [busySpinner] },
+                    { key: "fetching", items: [fetchingLabel], passing: true },
+                    { key: "busy", items: [busySpinner], passing: true },
                     { key: "findMore", items: [getMoreButton] },
-                    { key: "rescan", items: [rescanButton] },
-                    { key: "addFolder", items: [addFolderButton] },
+                    { key: "rescan", items: [rescanButton], shrinks: true },
+                    { key: "addFolder", items: [addFolderButton], shrinks: true },
                     { key: "info", items: [moviesInButton] },
                     { key: "switcher", items: [librarySwitcher] },
                     { key: "hover", items: [hoverButton] },
                     { key: "donate", items: [donateButton] },
                     { key: "gear", items: [settingsButton] },
                 ]
-                extras: [
-                    { item: eleganceButton, transform: brushShift },
-                    { item: elegancePageName, transform: pageNameShift },
-                ]
+                cell: root.barSmallWidth
+                gap: root.barGap
+                slotHeight: root.barButtonHeight
                 // (the two sliders that were on the bar are one button now)
                 renamed: ({ showsPerRow: "perRow" })
-                saved: LibrarySettings.topBarOrder
-                onChanged: order => {
-                    LibrarySettings.topBarOrder = order
+                saved: LibrarySettings.topBarSlots
+                // (the order the bar had before it had slots)
+                legacy: LibrarySettings.topBarOrder
+                onChanged: spots => {
+                    LibrarySettings.topBarSlots = spots
+                    if (spots === "") {
+                        // (back as it is by default: the older order is no longer taken over)
+                        LibrarySettings.topBarOrder = ""
+                    }
                     LibrarySettings.save()
                 }
             }

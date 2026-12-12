@@ -75,6 +75,9 @@
     <entry name="PatreonLink" type="String"></entry>
     <!-- the order of the library's top bar, after its buttons were dragged (see TopBarLayout.qml); empty: the usual one -->
     <entry name="TopBarOrder" type="String"></entry>
+    <!-- where the things on the library's top bar are: "key:L3" (the fourth small slot from
+         the left edge), "key:R0" (the first from the right edge), ...; empty: TopBarOrder -->
+    <entry name="TopBarSlots" type="String"></entry>
     <!-- Amazon Associates tag, added to every link to Amazon; empty: no tag (see Shop.qml) -->
     <entry name="AmazonTag" type="String"></entry>
     <entry name="ShowOnStartup" type="Bool">
