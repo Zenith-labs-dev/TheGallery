@@ -10,11 +10,13 @@ import QtQuick.Effects
 
 // Where the things on the library's top bar are, and dragging them along it.
 //
-// The bar is a row of slots, all the way across it: small slots the size of a small button,
-// and two of them side by side (with the gap between them) are a wide slot. Every "block" of
-// the bar (a button, the page's name, ...) is in slots of its own: a small button in one, a
-// wide button in two, anything else in as many whole slots as it needs (the page's name in
-// whole wide slots), in the middle of them. A block dropped in the left half of the bar is
+// The bar is a row of slots, all the way across it, each half as wide as a small button: two
+// of them side by side (with the gap between them) are as wide as a small button, four as a
+// wide one. Every "block" of the bar (a button, the page's name, ...) is in slots of its own:
+// a small button in two, a wide button in four, anything else in as many as it needs of
+// whole small-button widths (the page's name in whole wide-button widths), in the middle of
+// them. The page's name can also be in the very middle of the bar ("C"): its own middle on
+// the bar's, however long it is, and what is in its way keeps clear of it on its own side. A block dropped in the left half of the bar is
 // counted from the left edge, one in the right half from the right edge (so that those stay
 // against it, whatever the width of the window). The same spot on every page; where a block
 // is longer on a page than the room it has (a long name), those after it move along.
@@ -35,16 +37,21 @@ Item {
     // wide: bool, text: Item, passing: bool } (geom: the items that count for where the block
     // is; without it, all of them. wide: in whole wide slots. text: an item that is made as
     // wide as the slots, its text in the middle of them. passing: shown only now and then,
-    // as while the library is scanned. shrinks: a wide button that can be just its icon.) The block "spacer" (no items) is where the
-    // ones at the left end and the ones at the right end met in the order of older versions.
+    // as while the library is scanned. shrinks: a wide button that can be just its icon.
+    // centres: it can be put in the middle of the bar.) The block "spacer" (no items) is
+    // where the ones at the left end and the ones at the right end met in the order of older
+    // versions. The text item of a block can be on two lines: it has oneLineWidth, twoLines
+    // ({ at: where the line breaks, -1: nowhere; width }) and splitAt (set here).
     required property var blocks
-    // the size of a small slot, and the gap between two of them
+    // the size of a slot (half a small button), and the gap between two of them
     required property real cell
     required property real gap
     // how tall the slots are drawn (as the buttons are)
     required property real slotHeight
-    // where the blocks were saved ("": as the order below, or as they are by default)
+    // where the blocks were saved ("": as the slots or the order below, or as they are by default)
     property string saved: ""
+    // the slots of the version before, twice as wide ("": none), taken over while nothing is saved
+    property string older: ""
     // the order of an older version of the bar ("": none), taken over while nothing is saved
     property string legacy: ""
     // blocks that had another key in an older order: { old: new }
@@ -53,12 +60,13 @@ Item {
     readonly property real pitch: cell + gap
     readonly property var defaultOrder: blocks.map(block => block.key)
 
-    // [{ key, side: "L" | "R", cell }], in the order they are placed in (from the left edge for
-    // "L", from the right edge for "R"; at the same slot, in this order)
+    // [{ key, side: "L" | "R" | "C", cell }], in the order they are placed in (from the left
+    // edge for "L", from the right edge for "R"; at the same slot, in this order; "C": in the
+    // middle of the bar)
     property var spots: []
     readonly property string spotsText: root.textOf(root.spots)
     // nothing was saved, by this version or an older one
-    readonly property bool isDefault: root.saved === "" && root.legacy === ""
+    readonly property bool isDefault: root.saved === "" && root.older === "" && root.legacy === ""
     // (an order, not spots yet: each block is put at the slot it takes at the first layout)
     property bool fixPending: false
 
@@ -83,10 +91,14 @@ Item {
     // the bar has no room for all that is on it with the words of its buttons: those that can
     // be just their icon are (the blocks with shrinks: true)
     property bool crowded: false
+    // the page's name is on two lines, to make room (before any button is just its icon)
+    property bool wrapped: false
     // while dragging: the empty slots ([{ x, width }]) and the one it would drop into
     // ({ side, cell, x, width }, null where there is none)
     property var freeSlots: []
     property var target: null
+    // how near the middle of the bar the page's name is to be put there
+    readonly property real centreReach: root.pitch * 4
 
     // a block was dropped at a new spot: to be saved
     signal changed(string spots)
@@ -131,18 +143,19 @@ Item {
         return keys
     }
 
-    // The saved spots ("key:L3,..."). A block it does not have goes where it is by default:
+    // The saved spots ("key:L3,..."; times: for the wider slots of the version before, how
+    // many of today's each one is). A block it does not have goes where it is by default:
     // right next to the one before it in the default order, if that is on the same side.
-    function parseSpots(text: string) : var {
+    function parseSpots(text: string, times: int) : var {
         const spots = []
         for (const part of text.split(",")) {
-            const match = /^(.+):([LR])(\d+)$/.exec(part.trim())
+            const match = /^(.+):([LRC])(\d+)$/.exec(part.trim())
             if (match === null) {
                 continue
             }
             const key = root.renamed[match[1]] ?? match[1]
             if (key !== "spacer" && root.defaultOrder.includes(key) && !spots.some(spot => spot.key === key)) {
-                spots.push({ key: key, side: match[2], cell: Number(match[3]) })
+                spots.push({ key: key, side: match[2], cell: Number(match[3]) * times })
             }
         }
         if (spots.length === 0) {
@@ -173,7 +186,10 @@ Item {
 
     function load() : void {
         if (root.saved !== "") {
-            root.spots = root.parseSpots(root.saved)
+            root.spots = root.parseSpots(root.saved, 1)
+        } else if (root.older !== "") {
+            // (each of those slots is two of these: everything stays where it was)
+            root.spots = root.parseSpots(root.older, 2)
         } else {
             root.spots = root.fromOrder(root.parseOrder(root.legacy))
             root.fixPending = true
@@ -209,28 +225,40 @@ Item {
     }
 
     // the items of a block that are shown and have a width, and how wide they are side by side
-    function shownItems(entry: var) : var {
-        return entry.items.filter(item => item.visible && root.naturalWidth(entry, item) > 0)
+    // (wrap: its text on two lines, where it can be)
+    function shownItems(entry: var, wrap: bool) : var {
+        return entry.items.filter(item => item.visible && root.naturalWidth(entry, item, wrap) > 0)
     }
 
-    function naturalWidth(entry: var, item: Item) : real {
-        return item === entry.text ? item.implicitWidth : item.width
+    function naturalWidth(entry: var, item: Item, wrap: bool) : real {
+        if (item !== entry.text) {
+            return item.width
+        }
+        if (item.twoLines === undefined) {
+            return item.implicitWidth
+        }
+        return Math.ceil(wrap && item.twoLines.at > 0 ? item.twoLines.width : item.oneLineWidth)
     }
 
-    function contentWidth(entry: var) : real {
-        const items = root.shownItems(entry)
-        return items.reduce((total, item) => total + root.naturalWidth(entry, item), 0) + Math.max(0, items.length - 1) * root.gap
+    function contentWidth(entry: var, wrap: bool) : real {
+        const items = root.shownItems(entry, wrap)
+        return items.reduce((total, item) => total + root.naturalWidth(entry, item, wrap), 0) + Math.max(0, items.length - 1) * root.gap
     }
 
-    // how many small slots a block takes (0: it is not shown)
-    function cellsOf(entry: var) : int {
-        const width = root.contentWidth(entry)
+    // how many slots a block takes (0: it is not shown): whole small-button widths (two
+    // slots each), the page's name whole wide-button widths (four); full: a button that can be
+    // just its icon with its word
+    function cellsOf(entry: var, wrap: bool, full: bool) : int {
+        const width = root.contentWidth(entry, wrap)
         if (width <= 0) {
             return 0
         }
-        // (a little slack: a wide button is exactly two)
-        const slots = (width + root.gap) / root.pitch - 0.01
-        return entry.wide ? 2 * Math.max(1, Math.ceil(slots / 2)) : Math.max(1, Math.ceil(slots))
+        if (full && entry.shrinks) {
+            return 4
+        }
+        // (a little slack: a small button is exactly one of these, a wide one two)
+        const small = (width + root.gap) / (root.pitch * 2) - 0.01
+        return entry.wide ? 4 * Math.max(1, Math.ceil(small / 2)) : 2 * Math.max(1, Math.ceil(small))
     }
 
     // where the slots of a side start, from its edge
@@ -240,22 +268,30 @@ Item {
 
     // Where every block that is shown goes: { placed: { key: spot }, fits: bool }. Each in
     // their order at its spot, or right after the one before it where that one is longer;
-    // where those from the left edge would run into those at the right edge (or past the
-    // bar), they go back into empty slots before them, in the same order. fits: false where
-    // even that is not room enough. (steady: without the ones shown only for a while; full:
-    // the buttons that can be just their icon counted with their word)
-    function placements(steady: bool, full: bool) : var {
+    // where those from the left edge would run into those at the right edge, into the page's
+    // name in the middle (or past the bar), they go back into empty slots before them (towards
+    // their own edge), in the same order. fits: false where even that is not room enough.
+    // (steady: without the ones shown only for a while; full: the buttons that can be just
+    // their icon counted with their word; wrap: the page's name on two lines)
+    function placements(steady: bool, full: bool, wrap: bool) : var {
         const placed = {}
+        const width = root.row.width
         const runs = { L: [], R: [] }
-        for (const side of ["R", "L"]) {
+        let centre = null
+        for (const side of ["R", "L", "C"]) {
             let next = 0
             for (const spot of root.spots) {
                 const entry = root.block(spot.key)
                 if (spot.side !== side || entry === undefined || (steady && entry.passing)) {
                     continue
                 }
-                const cells = full && entry.shrinks && root.cellsOf(entry) > 0 ? 2 : root.cellsOf(entry)
+                const cells = root.cellsOf(entry, wrap, full)
                 if (cells === 0) {
+                    continue
+                }
+                if (side === "C") {
+                    const span = cells * root.pitch - root.gap
+                    centre = { key: spot.key, start: 0, cells: cells, x: Math.round((width - span) / 2), width: span }
                     continue
                 }
                 const start = Math.max(spot.cell, next)
@@ -263,24 +299,40 @@ Item {
                 runs[side].push({ key: spot.key, start: start, cells: cells })
             }
         }
-        let rightStart = root.row.width + root.gap
+        // back towards their own edge, each no further than cap (the first slot they may not reach)
+        function clamp(run, cap) {
+            for (let i = run.length - 1; i >= 0; --i) {
+                run[i].start = Math.min(run[i].start, cap - run[i].cells)
+                cap = run[i].start
+            }
+            return run.length === 0 || run[0].start >= 0
+        }
+        const forward = { L: runs.L.map(run => run.start), R: runs.R.map(run => run.start) }
+        let fits = true
+        if (centre !== null) {
+            // (from the right edge: as far as the name's right end)
+            fits = clamp(runs.R, Math.floor((width - centre.x - centre.width) / root.pitch + 0.01))
+        }
+        let rightStart = width + root.gap
         for (const run of runs.R) {
             rightStart = Math.min(rightStart, root.slotX("R", run.start, run.cells))
         }
-        // (the slots from the left edge that end before those)
-        let cap = Math.floor((rightStart + 0.01) / root.pitch)
-        const forward = runs.L.map(run => run.start)
-        for (let i = runs.L.length - 1; i >= 0; --i) {
-            runs.L[i].start = Math.min(runs.L[i].start, cap - runs.L[i].cells)
-            cap = runs.L[i].start
-        }
-        const fits = runs.L.length === 0 || runs.L[0].start >= 0
+        // (the slots from the left edge that end before those, and before the name)
+        const leftLimit = centre === null ? rightStart : Math.min(rightStart, centre.x)
+        fits = clamp(runs.L, Math.floor((leftLimit + 0.01) / root.pitch)) && fits
         let push = 0
         if (!fits) {
             // (no room for both ends: as they were, and those at the right move along)
-            runs.L.forEach((run, i) => run.start = forward[i])
+            runs.L.forEach((run, i) => run.start = forward.L[i])
+            runs.R.forEach((run, i) => run.start = forward.R[i])
             const last = runs.L[runs.L.length - 1]
-            push = Math.max(0, (last.start + last.cells) * root.pitch - rightStart)
+            if (last !== undefined) {
+                let start = width + root.gap
+                for (const run of runs.R) {
+                    start = Math.min(start, root.slotX("R", run.start, run.cells))
+                }
+                push = Math.max(0, (last.start + last.cells) * root.pitch - start)
+            }
         }
         for (const side of ["L", "R"]) {
             for (const run of runs[side]) {
@@ -288,6 +340,9 @@ Item {
                                     x: root.slotX(side, run.start, run.cells) + (side === "R" ? push : 0),
                                     width: run.cells * root.pitch - root.gap }
             }
+        }
+        if (centre !== null) {
+            placed[centre.key] = { side: "C", start: 0, cells: centre.cells, x: centre.x, width: centre.width }
         }
         return { placed: placed, fits: fits }
     }
@@ -299,19 +354,35 @@ Item {
         }
         if (root.fixPending && root.row.width > 0) {
             root.fixPending = false
-            root.spots = root.fixedSpots(root.spots, root.placements(true, false).placed)
+            root.spots = root.fixedSpots(root.spots, root.placements(true, false, false).placed)
         }
-        // (the buttons that can be just their icon are, where there is no room for their word)
-        root.crowded = !root.placements(true, true).fits
-        const placed = root.placements(false, false).placed
+        // Where there is no room for all of it: first the page's name on two lines (the same
+        // size), and only where that is not room enough either, the buttons that can be just
+        // their icon are.
+        const canWrap = root.blocks.some(entry => entry.text && entry.text.visible && entry.text.twoLines !== undefined
+                                                  && entry.text.twoLines.at > 0)
+        let wrap = false
+        let crowded = false
+        if (!root.placements(true, true, false).fits) {
+            wrap = canWrap
+            crowded = !(canWrap && root.placements(true, true, true).fits)
+        }
+        root.wrapped = wrap
+        root.crowded = crowded
+        for (const entry of root.blocks) {
+            if (entry.text && entry.text.twoLines !== undefined) {
+                entry.text.splitAt = wrap ? entry.text.twoLines.at : -1
+            }
+        }
+        const placed = root.placements(false, false, wrap).placed
         for (const key in placed) {
             const entry = root.block(key)
             const spot = placed[key]
             if (entry.text) {
                 entry.text.width = spot.width
             }
-            const items = root.shownItems(entry)
-            let x = spot.x + Math.round((spot.width - root.contentWidth(entry)) / 2)
+            const items = root.shownItems(entry, wrap)
+            let x = spot.x + Math.round((spot.width - root.contentWidth(entry, wrap)) / 2)
             for (const item of entry.items) {
                 item.y = Math.round((root.row.height - item.height) / 2)
                 if (items.includes(item)) {
@@ -387,6 +458,12 @@ Item {
         // the slots it is in: as far from the picture as the slots are from the button now
         const own = root.placed[root.dragKey]
         const centre = root.ghostX - (root.dragSpot.x - own.x) + own.width / 2
+        // the page's name near the middle of the bar: in the very middle (whatever is there
+        // keeps clear of it)
+        if (root.block(root.dragKey).centres && Math.abs(centre - root.row.width / 2) < root.centreReach) {
+            root.target = { side: "C", cell: 0, x: Math.round((root.row.width - own.width) / 2), width: own.width }
+            return
+        }
         let best = null
         for (const slot of root.emptySlots(own.cells)) {
             if (best === null || Math.abs(slot.x + slot.width / 2 - centre) < Math.abs(best.x + best.width / 2 - centre)) {
@@ -407,7 +484,7 @@ Item {
         // in its slot: before the others of that side at the same spot or further along
         const target = root.target
         const spots = root.spots.filter(spot => spot.key !== root.dragKey)
-        let at = spots.findIndex(spot => spot.side === target.side && spot.cell >= target.cell)
+        let at = target.side === "C" ? 0 : spots.findIndex(spot => spot.side === target.side && spot.cell >= target.cell)
         if (at < 0) {
             const last = spots.map(spot => spot.side).lastIndexOf(target.side)
             at = last < 0 ? (target.side === "L" ? 0 : spots.length) : last + 1
@@ -670,6 +747,16 @@ Item {
             shadowVerticalOffset: 3
             autoPaddingEnabled: true
         }
+    }
+
+    // the middle of the bar, while the page's name would be put there
+    Rectangle {
+        visible: lit.visible && root.target.side === "C"
+        x: Math.round(root.row.width / 2) - 1
+        y: 0
+        width: 2
+        height: root.height
+        color: Qt.rgba(1, 1, 1, 0.85)
     }
 
     Rectangle {

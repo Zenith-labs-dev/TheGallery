@@ -378,8 +378,12 @@ Item {
     // Two small ones side by side, with the gap between them, are as wide as a wide one: the
     // slots of the bar (see TopBarLayout) are these two sizes.
     readonly property real barGap: Math.round(5 * barZoom)
-    readonly property real barSmallWidth: Math.ceil((Math.max(backMeasure.implicitWidth, donateMeasure.implicitWidth, rescanMeasure.implicitWidth,
-                                                              addFolderMeasure.implicitWidth) - barGap) / 2)
+    // (and the slots of the bar are half a small one, less the gap: a whole number of pixels)
+    readonly property real barSmallWidth: {
+        const small = Math.ceil((Math.max(backMeasure.implicitWidth, donateMeasure.implicitWidth, rescanMeasure.implicitWidth,
+                                          addFolderMeasure.implicitWidth) - barGap) / 2)
+        return small + (small - barGap) % 2
+    }
     readonly property real barWideWidth: barSmallWidth * 2 + barGap
     // the icons of the wide buttons, as the style draws them
     readonly property real barWideIconSize: barIconSize > 0 ? barIconSize : 24
@@ -1432,9 +1436,9 @@ Item {
                 Kirigami.Heading {
                     id: barTitle
 
-                    font.pointSize: root.barTitleSize
-
-                    text: root.currentTitle
+                    // the page's name, and where it is broken onto a second line (-1: nowhere;
+                    // set by topBar, where the bar has no room for it on one)
+                    readonly property string fullName: root.currentTitle
                           ? (root.multiSeason && root.currentSeasonIndex >= 0
                              ? "%1  —  %2".arg(root.currentTitleName).arg(root.currentTitle.seasons[root.currentSeasonIndex].name)
                              : root.currentTitleName)
@@ -1443,6 +1447,28 @@ Item {
                             : root.currentCategory
                               ? root.currentCategory.name
                               : KI18n.i18nc("@title", "Library")
+                    property int splitAt: -1
+                    // how wide it is on one line, and where it breaks best onto two (at the space
+                    // that makes the longer of the two lines the shortest)
+                    readonly property real oneLineWidth: titleMetrics.advanceWidth(fullName)
+                    readonly property var twoLines: {
+                        let best = { at: -1, width: oneLineWidth }
+                        for (let at = fullName.indexOf(" "); at > 0; at = fullName.indexOf(" ", at + 1)) {
+                            const first = fullName.slice(0, at).trim()
+                            const second = fullName.slice(at + 1).trim()
+                            if (first === "" || second === "") {
+                                continue
+                            }
+                            const width = Math.max(titleMetrics.advanceWidth(first), titleMetrics.advanceWidth(second))
+                            if (best.at < 0 || width < best.width) {
+                                best = { at: at, width: width }
+                            }
+                        }
+                        return best
+                    }
+
+                    font.pointSize: root.barTitleSize
+                    text: splitAt > 0 ? fullName.slice(0, splitAt).trim() + "\n" + fullName.slice(splitAt + 1).trim() : fullName
                     textFormat: Text.PlainText
                     level: 2
                     // (in the middle of its slots: as wide as they are, see topBar)
@@ -1454,6 +1480,12 @@ Item {
 
                     // (moved along the bar like a button; it is no button, a click does nothing)
                     BarDragArea { key: "title"; bar: topBar; isButton: false }
+
+                    FontMetrics {
+                        id: titleMetrics
+
+                        font: barTitle.font
+                    }
                 }
 
                 // How many per row ("Movies per row", "Shows per row", "Episodes per row"), and on a
@@ -1833,6 +1865,38 @@ Item {
                     onEquipRequested: (packId, packLabel) => presetEquipDialog.openFor(root.currentTitle.name, root.currentTitle.path, packId, packLabel)
                 }
 
+                // (Plain / SE 01, 4 | 5 and the preset controls are moved along the bar like the
+                // buttons: a press that moves, or is held, drags them; a click is their own)
+                BarDragArea {
+                    anchors.fill: columnsToggle
+                    visible: columnsToggle.visible
+                    z: 1
+                    key: "columns"
+                    bar: topBar
+                    isButton: false
+                    passClicks: true
+                }
+
+                BarDragArea {
+                    anchors.fill: tabLabelBox
+                    visible: tabLabelBox.visible
+                    z: 1
+                    key: "tabLabel"
+                    bar: topBar
+                    isButton: false
+                    passClicks: true
+                }
+
+                BarDragArea {
+                    anchors.fill: presetBox
+                    visible: presetBox.visible
+                    z: 1
+                    key: "presetBox"
+                    bar: topBar
+                    isButton: false
+                    passClicks: true
+                }
+
                 Label {
                     id: fetchingLabel
 
@@ -2127,7 +2191,7 @@ Item {
                 row: toolRow
                 blocks: [
                     { key: "back", items: [backButton], shrinks: true },
-                    { key: "title", items: [barTitle], wide: true, text: barTitle },
+                    { key: "title", items: [barTitle], wide: true, text: barTitle, centres: true },
                     { key: "perRow", items: [perRowButton] },
                     { key: "columns", items: [columnsToggle] },
                     { key: "tabLabel", items: [tabLabelBox] },
@@ -2145,18 +2209,20 @@ Item {
                     { key: "donate", items: [donateButton] },
                     { key: "gear", items: [settingsButton] },
                 ]
-                cell: root.barSmallWidth
+                cell: (root.barSmallWidth - root.barGap) / 2
                 gap: root.barGap
                 slotHeight: root.barButtonHeight
                 // (the two sliders that were on the bar are one button now)
                 renamed: ({ showsPerRow: "perRow" })
-                saved: LibrarySettings.topBarSlots
-                // (the order the bar had before it had slots)
+                saved: LibrarySettings.topBarFineSlots
+                // (the slots the bar had before, twice as wide, and the order before that)
+                older: LibrarySettings.topBarSlots
                 legacy: LibrarySettings.topBarOrder
                 onChanged: spots => {
-                    LibrarySettings.topBarSlots = spots
+                    LibrarySettings.topBarFineSlots = spots
                     if (spots === "") {
-                        // (back as it is by default: the older order is no longer taken over)
+                        // (back as it is by default: the older ones are no longer taken over)
+                        LibrarySettings.topBarSlots = ""
                         LibrarySettings.topBarOrder = ""
                     }
                     LibrarySettings.save()

@@ -78,6 +78,9 @@
     <!-- where the things on the library's top bar are: "key:L3" (the fourth small slot from
          the left edge), "key:R0" (the first from the right edge), ...; empty: TopBarOrder -->
     <entry name="TopBarSlots" type="String"></entry>
+    <!-- the same, in slots half as wide (half a small button each), and "title:C0" for the page's
+         name in the middle of the bar; empty: TopBarSlots (each of its slots is two of these) -->
+    <entry name="TopBarFineSlots" type="String"></entry>
     <!-- Amazon Associates tag, added to every link to Amazon; empty: no tag (see Shop.qml) -->
     <entry name="AmazonTag" type="String"></entry>
     <entry name="ShowOnStartup" type="Bool">

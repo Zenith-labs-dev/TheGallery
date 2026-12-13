@@ -19,6 +19,11 @@ MouseArea {
     required property var bar
     // the parent is a button (it is shown pressed, and its clicked() is the click)
     property bool isButton: true
+    // Lying over a control with parts of its own to click (Plain / SE 01, 4 | 5, the preset
+    // controls): a click (not a drag) goes on to the part under it.
+    property bool passClicks: false
+    // (this press became a drag)
+    property bool dragged: false
     // the button is being dragged
     property bool held: false
     // where it was pressed, and how far the pointer goes before that is a drag
@@ -32,6 +37,7 @@ MouseArea {
         holdTimer.stop()
         root.look(false)
         root.held = true
+        root.dragged = true
         root.bar.begin(root.key, root.pressX)
         root.bar.move(root.inRow(root.mouseX))
     }
@@ -51,9 +57,11 @@ MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton
     preventStealing: true
+    propagateComposedEvents: root.passClicks
 
     onPressed: mouse => {
         root.held = false
+        root.dragged = false
         root.pressX = mouse.x
         root.look(true)
         holdTimer.restart()
@@ -86,6 +94,9 @@ MouseArea {
             root.held = false
             root.bar.cancel()
         }
+    }
+    onClicked: mouse => {
+        mouse.accepted = !(root.passClicks && !root.dragged)
     }
     onActivated: {
         if (root.isButton) {
