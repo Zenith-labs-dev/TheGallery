@@ -167,6 +167,10 @@ Item {
             if (mainWindow.cancelNextEpisodeCountdown()) {
                 return
             }
+            if (mainWindow.libraryOpen) {
+                // (in the library Esc never leaves full screen: F11 does)
+                return
+            }
             mainWindow.exitFullscreen()
         }
 
@@ -436,6 +440,11 @@ Item {
 
         function onToggleFullscreenAction() {
             const mainWindow = root.Window.window as Main
+            if (mainWindow.libraryOpen) {
+                // (in the library: the library's full screen, remembered)
+                mainWindow.toggleLibraryFullScreen()
+                return
+            }
             mainWindow.toggleFullScreen()
         }
 

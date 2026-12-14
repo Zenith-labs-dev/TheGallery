@@ -12,6 +12,7 @@ find_package(KF6Archive REQUIRED)
 set_source_files_properties(Tuning.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(Shop.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(Links.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(SectionFonts.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(library STATIC)
 add_library(Haruna::Library ALIAS library)
@@ -28,6 +29,25 @@ qt_add_qml_module(library
         icons/example-preset/season-1.png
         icons/example-preset/season-2.png
         icons/example-preset/season-3.png
+        # the fonts of the sections' names (see SectionFonts.qml), each with its licence
+        fonts/Bangers-Regular.ttf
+        fonts/Bangers-OFL.txt
+        fonts/LuckiestGuy-Regular.ttf
+        fonts/LuckiestGuy-LICENSE.txt
+        fonts/BebasNeue-Regular.ttf
+        fonts/BebasNeue-OFL.txt
+        fonts/Limelight-Regular.ttf
+        fonts/Limelight-OFL.txt
+        fonts/Roboto-VariableFont.ttf
+        fonts/Roboto-OFL.txt
+        fonts/Oswald-VariableFont.ttf
+        fonts/Oswald-OFL.txt
+        fonts/Shojumaru-Regular.ttf
+        fonts/Shojumaru-OFL.txt
+        fonts/Anton-Regular.ttf
+        fonts/Anton-OFL.txt
+        fonts/LeagueGothic-VariableFont.ttf
+        fonts/LeagueGothic-OFL.txt
     QML_FILES
         Backdrop.qml
         BarDragArea.qml
@@ -63,6 +83,7 @@ qt_add_qml_module(library
         GetMoreDialog.qml
         Shop.qml
         Links.qml
+        SectionFonts.qml
         PresetPreview.qml
         PresetSaveDialog.qml
         PresetEquipDialog.qml

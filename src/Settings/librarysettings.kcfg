@@ -81,6 +81,24 @@
     <!-- the same, in slots half as wide (half a small button each), and "title:C0" for the page's
          name in the middle of the bar; empty: TopBarSlots (each of its slots is two of these) -->
     <entry name="TopBarFineSlots" type="String"></entry>
+    <!-- the top bar's buttons are locked: nothing on it can be dragged (right-click on it:
+         Lock buttons) -->
+    <entry name="TopBarLocked" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- the top bar's height is locked: its bottom edge can't be dragged (right-click on it:
+         Lock header size) -->
+    <entry name="HeaderSizeLocked" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- the sections whose name in the top bar is in the normal font, not in its own (right-click
+         on the name: Special font; see SectionFonts.qml), by their name in lower case -->
+    <entry name="SectionFontsOff" type="StringList"></entry>
+    <!-- the library is full screen (F11, or right-click on its top bar: Full screen); it opens
+         so again next time -->
+    <entry name="LibraryFullScreen" type="Bool">
+      <default>false</default>
+    </entry>
     <!-- Amazon Associates tag, added to every link to Amazon; empty: no tag (see Shop.qml) -->
     <entry name="AmazonTag" type="String"></entry>
     <entry name="ShowOnStartup" type="Bool">

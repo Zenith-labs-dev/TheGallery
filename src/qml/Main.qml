@@ -184,6 +184,41 @@ ApplicationWindow {
         mpv.rememberProgressNow()
         mpv.pause = true
         appWindow.libraryOpen = true
+        // (full screen or not as the library was, whatever the player was)
+        appWindow.applyLibraryFullScreen()
+    }
+
+    // ---- the library full screen ----
+    // The window the library is in: its own on the monitor with a TV connected, else this one.
+    readonly property var libraryHost: appWindow.tvMode ? libraryWindow : appWindow
+    readonly property bool libraryFullScreen: appWindow.libraryHost.visibility === Window.FullScreen
+
+    // The library's window full screen, or not, as it was set (F11, or its top bar's menu).
+    function applyLibraryFullScreen() : void {
+        const host = appWindow.libraryHost
+        if (LibrarySettings.libraryFullScreen) {
+            host.showFullScreen()
+        } else if (host.visibility === Window.FullScreen) {
+            if (host === appWindow) {
+                appWindow.exitFullscreen()
+            } else {
+                libraryWindow.showMaximized()
+            }
+        }
+    }
+
+    function toggleLibraryFullScreen() : void {
+        LibrarySettings.libraryFullScreen = !appWindow.libraryFullScreen
+        LibrarySettings.save()
+        appWindow.applyLibraryFullScreen()
+    }
+
+    // F11 in the player: the player's own full screen (as its F); in the library the library's
+    // (remembered, see LibraryView)
+    Shortcut {
+        sequence: "F11"
+        enabled: !appWindow.libraryOpen
+        onActivated: appWindow.toggleFullScreen()
     }
 
     // Plays the episode before/after the playing one in the library's order (N and P keys).
@@ -332,8 +367,14 @@ ApplicationWindow {
             toggleFullScreen()
         } else if (appWindow.libraryOpen) {
             // starting on the library home screen: always maximised (the panel stays visible),
-            // whatever size the window was closed at
-            appWindow.showMaximized()
+            // whatever size the window was closed at; full screen if it was closed full screen
+            if (LibrarySettings.libraryFullScreen) {
+                // (out of full screen it is maximised, as it starts otherwise)
+                appWindow.previousVisibility = Window.Maximized
+                appWindow.showFullScreen()
+            } else {
+                appWindow.showMaximized()
+            }
         }
     }
 
@@ -607,6 +648,8 @@ ApplicationWindow {
         parent: appWindow.tvMode ? libraryWindow.contentItem : appWindow.contentItem
         anchors.fill: parent
         z: 50
+        // (its F for full screen only in its own window: see LibraryView)
+        fullScreenKeyF: appWindow.tvMode
         visible: appWindow.tvMode || appWindow.libraryOpen
         // what the TV plays: it glows in the library
         nowPlayingUrl: appWindow.tvPlaying ? mpv.currentUrl.toString() : ""
@@ -623,6 +666,8 @@ ApplicationWindow {
             appWindow.playFromLibrary(path)
         }
         onSettingsRequested: HarunaApp.actions.configureAction.trigger()
+        fullScreen: appWindow.libraryFullScreen
+        onFullScreenToggleRequested: appWindow.toggleLibraryFullScreen()
         onBackToPlayerRequested: {
             appWindow.libraryOpen = false
             mpv.focus = true
@@ -649,7 +694,11 @@ ApplicationWindow {
                 libraryWindow.x = appWindow.monitorScreen.virtualX
                 libraryWindow.y = appWindow.monitorScreen.virtualY
             }
-            libraryWindow.showMaximized()
+            if (LibrarySettings.libraryFullScreen) {
+                libraryWindow.showFullScreen()
+            } else {
+                libraryWindow.showMaximized()
+            }
         }
 
         // (a window of its own, not one that belongs to the player's)

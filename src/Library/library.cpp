@@ -19,6 +19,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QCursor>
@@ -34,6 +35,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QThread>
 #include <QThreadPool>
 #include <QUrl>
 
@@ -429,6 +431,23 @@ QImage withoutWhiteSurround(const QString &filePath)
         }
     }
     return result;
+}
+
+// The launch script copies the folders' custom icons (see below) while the app starts, not before:
+// the scan reads those copies, so it waits until they are done (the script removes the marker when
+// they are; one left over from a start that was cut short is not waited for).
+void waitForFolderIcons()
+{
+    const QString marker = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/thegallery/folder-icons-syncing"_s;
+    QElapsedTimer waited;
+    waited.start();
+    while (waited.elapsed() < 35000) {
+        const QFileInfo info(marker);
+        if (!info.exists() || info.lastModified().secsTo(QDateTime::currentDateTime()) > 35) {
+            return;
+        }
+        QThread::msleep(50);
+    }
 }
 
 // The custom icon the user gave a library folder in the file manager.
@@ -1012,6 +1031,7 @@ void Library::refresh()
     const auto id = libraries->currentId();
     QPointer self(this);
     QThreadPool::globalInstance()->start([self, folders, paths, prefix, id]() {
+        waitForFolderIcons();
         const auto result = scan(folders, prefix);
         QMetaObject::invokeMethod(qApp, [self, result, paths, id]() {
             if (!self) {

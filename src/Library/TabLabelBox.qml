@@ -37,6 +37,8 @@ Row {
     property real zoom: 1
     // false on the page of a show without a preset switched on: nothing to flip there
     property bool applies: true
+    // (false while something on the bar is dragged)
+    property bool tipShown: true
 
     function choose(labelled: bool) : void {
         if (root.applies && labelled !== root.labelled) {
@@ -78,7 +80,7 @@ Row {
         }
 
         ToolTip.text: root.applies ? part.tip : "Switch a preset on for this show first"
-        ToolTip.visible: hovered
+        ToolTip.visible: hovered && root.tipShown
         ToolTip.delay: 600
     }
 

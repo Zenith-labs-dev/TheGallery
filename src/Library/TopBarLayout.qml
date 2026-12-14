@@ -6,6 +6,7 @@
  */
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Effects
 
 // Where the things on the library's top bar are, and dragging them along it.
@@ -22,10 +23,10 @@ import QtQuick.Effects
 // is longer on a page than the room it has (a long name), those after it move along.
 //
 // A block's BarDragArea calls begin(), move() and end(). While it is dragged a picture of it
-// (lifted a little: a shadow, a touch brighter) follows the pointer, the empty slots are
-// shown faintly, the one it would drop into is lit, and let go it glides into it. Only
-// slots with room for the whole block are taken: a wide button never goes into a lone
-// small slot, the nearest place with room is lit instead.
+// (lifted a little: a shadow, a touch brighter) follows the pointer, and goes to the slot
+// under it: what is in its way slides aside there and then (back again when it is moved on),
+// and two thin white bars stand either side of where it goes. Let go, it glides into it.
+// Where its side has no room for it even so, it goes to the nearest empty slot instead.
 //
 // It lies over the row, and takes no mouse events.
 Item {
@@ -46,8 +47,20 @@ Item {
     // the size of a slot (half a small button), and the gap between two of them
     required property real cell
     required property real gap
-    // how tall the slots are drawn (as the buttons are)
+    // how tall the marks of where a dragged block goes are (as the buttons are), and how wide
     required property real slotHeight
+    property real markWidth: 2
+    // how much larger the bar is drawn than at first (the distances of a drag grow with it)
+    property real zoom: 1
+    // nothing can be dragged (a press that moves is just a press: a click where it is let go on
+    // the button), and a try at it shows why, near the pointer, at most every few seconds
+    property bool locked: false
+    property real lastHint: 0
+    // How long something on the bar takes to slide to a new spot (the others moving aside, and
+    // the dragged one into its slot when let go), eased in and out, with no overshoot: as in
+    // Muon (its bar icons: 336 ms, t² (3 − 2t), which is this curve).
+    readonly property int slideTime: 336
+    readonly property var slideCurve: [1 / 3, 0, 2 / 3, 1, 1, 1]
     // where the blocks were saved ("": as the slots or the order below, or as they are by default)
     property string saved: ""
     // the slots of the version before, twice as wide ("": none), taken over while nothing is saved
@@ -84,6 +97,8 @@ Item {
     property bool landing: false
     readonly property Item dragSpot: root.dragging ? (root.block(root.dragKey).geom ?? root.block(root.dragKey).items)[0] : null
     property var startSpots: []
+    // where everything was when the drag began, and the spots it would leave if let go now
+    property var startPlaced: ({})
     property bool ready: false
 
     // where every block that is shown is now: { key: { side, start, cells, x, width } }
@@ -93,12 +108,30 @@ Item {
     property bool crowded: false
     // the page's name is on two lines, to make room (before any button is just its icon)
     property bool wrapped: false
-    // while dragging: the empty slots ([{ x, width }]) and the one it would drop into
-    // ({ side, cell, x, width }, null where there is none)
-    property var freeSlots: []
+    // while dragging: where it would drop into ({ side, cell, x, width }, null where nowhere)
     property var target: null
-    // how near the middle of the bar the page's name is to be put there
-    readonly property real centreReach: root.pitch * 4
+    // How far past the middle of the next slot (in slots) the dragged block has to be before
+    // where it goes changes, either way: near a boundary nothing flickers, and a small wobble
+    // of the hand changes nothing.
+    readonly property real deadZone: 0.25
+    // (the slot it was last put at, as aimed for: side ("" none yet, "C" the middle) and start)
+    property string aimSide: ""
+    property int aimStart: 0
+    // When something on the bar moves out of the way of the dragged block: once the dragged
+    // block's middle has gone this far across it (a fraction of ITS width, from the side it
+    // came from: 0.5, its middle). Smaller: earlier; larger: later. The same for the middle of
+    // the bar where the page's name is put: it goes there once this much of it is over that
+    // spot, and the others cross over to the other half once their middle is past the name's.
+    readonly property real swapTrigger: 0.5
+    // ... and it only goes back once the dragged block's middle is back past that point by this
+    // many pixels (so that nothing flickers right on it)
+    readonly property real swapDeadZone: Math.round(6 * root.zoom)
+    // where the dragged block is with each of the others of its side as they were: "B" past
+    // it (nearer that side's edge than it), "A" not; base: as it was when it came to that side;
+    // back: the point its middle has to go back past for it to be as it was again
+    property var passed: ({})
+    // (where its middle was at the last move: -1 none yet)
+    property real lastCentre: -1
 
     // a block was dropped at a new spot: to be saved
     signal changed(string spots)
@@ -273,14 +306,28 @@ Item {
     // their own edge), in the same order. fits: false where even that is not room enough.
     // (steady: without the ones shown only for a while; full: the buttons that can be just
     // their icon counted with their word; wrap: the page's name on two lines)
-    function placements(steady: bool, full: bool, wrap: bool) : var {
+    // (uncentred: the name that is to be in the middle is with those from the left edge
+    // instead, as near the middle as they leave room for: where the bar has no room for them
+    // beside it, so that nothing is ever over it)
+    function placements(steady: bool, full: bool, wrap: bool, uncentred: bool) : var {
         const placed = {}
         const width = root.row.width
         const runs = { L: [], R: [] }
         let centre = null
+        let spots = root.spots
+        if (uncentred) {
+            spots = spots.filter(spot => spot.side !== "C")
+            for (const spot of root.spots.filter(spot => spot.side === "C")) {
+                const entry = root.block(spot.key)
+                const span = root.cellsOf(entry, wrap, full) * root.pitch - root.gap
+                const cell = Math.max(0, Math.floor((Math.round((width - span) / 2) + 0.01) / root.pitch))
+                const at = spots.findIndex(other => other.side === "L" && other.cell > cell)
+                spots.splice(at < 0 ? spots.length : at, 0, { key: spot.key, side: "L", cell: cell })
+            }
+        }
         for (const side of ["R", "L", "C"]) {
             let next = 0
-            for (const spot of root.spots) {
+            for (const spot of spots) {
                 const entry = root.block(spot.key)
                 if (spot.side !== side || entry === undefined || (steady && entry.passing)) {
                     continue
@@ -290,7 +337,9 @@ Item {
                     continue
                 }
                 if (side === "C") {
-                    const span = cells * root.pitch - root.gap
+                    // (in the very middle, as wide as its text: what is beside it keeps clear of
+                    // it in its own slots)
+                    const span = Math.ceil(root.contentWidth(entry, wrap))
                     centre = { key: spot.key, start: 0, cells: cells, x: Math.round((width - span) / 2), width: span }
                     continue
                 }
@@ -319,7 +368,26 @@ Item {
         }
         // (the slots from the left edge that end before those, and before the name)
         const leftLimit = centre === null ? rightStart : Math.min(rightStart, centre.x)
+        const fitsR = fits
         fits = clamp(runs.L, Math.floor((leftLimit + 0.01) / root.pitch)) && fits
+        if (!fits && fitsR && runs.R.length > 0) {
+            // (still no room: those from the right edge close up against it, in their order,
+            // and those from the left edge go back as far as that)
+            let next = 0
+            for (const run of runs.R) {
+                run.start = next
+                next += run.cells
+            }
+            rightStart = width + root.gap
+            for (const run of runs.R) {
+                rightStart = Math.min(rightStart, root.slotX("R", run.start, run.cells))
+            }
+            runs.L.forEach((run, i) => run.start = forward.L[i])
+            fits = clamp(runs.L, Math.floor(((centre === null ? rightStart : Math.min(rightStart, centre.x)) + 0.01) / root.pitch))
+        }
+        if (!fits && centre !== null) {
+            return root.placements(steady, full, wrap, true)
+        }
         let push = 0
         if (!fits) {
             // (no room for both ends: as they were, and those at the right move along)
@@ -354,7 +422,7 @@ Item {
         }
         if (root.fixPending && root.row.width > 0) {
             root.fixPending = false
-            root.spots = root.fixedSpots(root.spots, root.placements(true, false, false).placed)
+            root.spots = root.fixedSpots(root.spots, root.placements(true, false, false, false).placed)
         }
         // Where there is no room for all of it: first the page's name on two lines (the same
         // size), and only where that is not room enough either, the buttons that can be just
@@ -363,9 +431,9 @@ Item {
                                                   && entry.text.twoLines.at > 0)
         let wrap = false
         let crowded = false
-        if (!root.placements(true, true, false).fits) {
+        if (!root.placements(true, true, false, false).fits) {
             wrap = canWrap
-            crowded = !(canWrap && root.placements(true, true, true).fits)
+            crowded = !(canWrap && root.placements(true, true, true, false).fits)
         }
         root.wrapped = wrap
         root.crowded = crowded
@@ -374,7 +442,7 @@ Item {
                 entry.text.splitAt = wrap ? entry.text.twoLines.at : -1
             }
         }
-        const placed = root.placements(false, false, wrap).placed
+        const placed = root.placements(false, false, wrap, false).placed
         for (const key in placed) {
             const entry = root.block(key)
             const spot = placed[key]
@@ -409,13 +477,13 @@ Item {
 
     // the slots of a side that have room for a block of so many cells, and are empty
     // (but for the dragged block itself)
-    function emptySlots(cells: int) : var {
+    function emptySlots(cells: int, placed: var) : var {
         const found = []
         // The left half is the left edge's, the right half the right edge's: the small slots
         // from the left edge go as far as the middle, those from the right edge start after
         // them (where the two meet, the gap is a little wider: up to one more slot).
         const seam = Math.floor((root.row.width / 2 - root.cell / 2) / root.pitch) * root.pitch + root.cell
-        const taken = Object.keys(root.placed).filter(key => key !== root.dragKey).map(key => root.placed[key])
+        const taken = Object.keys(placed).filter(key => key !== root.dragKey).map(key => placed[key])
         for (const side of ["L", "R"]) {
             for (let start = 0; ; ++start) {
                 const x = root.slotX(side, start, cells)
@@ -434,8 +502,34 @@ Item {
         return found
     }
 
+    // A drag was tried of what is locked (x: the pointer, in the row): why nothing moves, near
+    // the pointer, for a moment (at most every few seconds).
+    function lockedHint(x: real, text: string) : void {
+        const now = Date.now()
+        if (now - root.lastHint < 4000) {
+            return
+        }
+        root.lastHint = now
+        lockHint.text = text
+        lockHint.x = Math.max(0, Math.min(root.width - lockHint.implicitWidth, x - lockHint.implicitWidth / 2))
+        lockHint.y = root.height
+        lockHint.open()
+        lockHintTimer.restart()
+    }
+
+    ToolTip {
+        id: lockHint
+    }
+
+    Timer {
+        id: lockHintTimer
+
+        interval: 2000
+        onTriggered: lockHint.close()
+    }
+
     function begin(key: string, grabX: real) : void {
-        if (root.dragging || root.block(key) === undefined || root.placed[key] === undefined) {
+        if (root.locked || root.dragging || root.block(key) === undefined || root.placed[key] === undefined) {
             return
         }
         land.stop()
@@ -444,8 +538,164 @@ Item {
         root.landing = false
         root.dragKey = key
         root.ghostX = root.dragSpot.x
-        root.freeSlots = root.emptySlots(1)
+        root.startPlaced = root.placed
         root.target = null
+        root.aimSide = ""
+        root.lastCentre = -1
+        root.passed = {}
+    }
+
+    // The spots with the dragged block put into a slot (as when it was dropped there in 188):
+    // before the others of that side at the same spot or further along.
+    function withSpot(target: var) : var {
+        const spots = root.startSpots.filter(spot => spot.key !== root.dragKey)
+        let at = target.side === "C" ? 0 : spots.findIndex(spot => spot.side === target.side && spot.cell >= target.cell)
+        if (at < 0) {
+            const last = spots.map(spot => spot.side).lastIndexOf(target.side)
+            at = last < 0 ? (target.side === "L" ? 0 : spots.length) : last + 1
+        }
+        spots.splice(at, 0, { key: root.dragKey, side: target.side, cell: target.cell })
+        return spots
+    }
+
+    // The dragged block at the slot at its side's start (cells from its edge), as near to it as
+    // the others let it: those of its side that its middle has not gone across (see
+    // swapTrigger) stay where they are, and it stays clear of them; those it has gone across
+    // move out of its way, into the room it left, each in its order. Never past the other
+    // side's blocks or the name in the middle (those are never moved). null: no room.
+    function madeRoom(side: string, start: int, cells: int) : var {
+        const width = root.row.width
+        const placed = root.startPlaced
+        // (how far that side's blocks may go: the first slot of theirs they may not reach)
+        let cap = Infinity
+        for (const key in placed) {
+            const spot = placed[key]
+            if (key === root.dragKey || spot.side === side) {
+                continue
+            }
+            cap = Math.min(cap, side === "L" ? Math.floor((spot.x + 0.01) / root.pitch)
+                                             : Math.floor((width - spot.x - spot.width) / root.pitch + 0.01))
+        }
+        const others = Object.keys(placed).filter(key => key !== root.dragKey && placed[key].side === side)
+                             .map(key => ({ key: key, start: placed[key].start, cells: placed[key].cells,
+                                            gone: root.passed[key].rel !== root.passed[key].base,
+                                            before: root.passed[key].rel === "B" }))
+        // (between those that stay)
+        let low = 0
+        let high = cap
+        let goneBefore = 0
+        let goneAfter = 0
+        for (const other of others) {
+            if (other.gone) {
+                if (other.before) {
+                    goneBefore += other.cells
+                } else {
+                    goneAfter += other.cells
+                }
+            } else if (other.before) {
+                low = Math.max(low, other.start + other.cells)
+            } else {
+                high = Math.min(high, other.start)
+            }
+        }
+        if (low + goneBefore + cells + goneAfter > high) {
+            return null
+        }
+        const starts = {}
+        const origin = placed[root.dragKey]
+        if (origin.side === side) {
+            // (from this side: those it has gone across move over by the room it left, into it,
+            // once; and it stays clear of them where they are then)
+            for (const other of others.filter(other => other.gone)) {
+                starts[other.key] = other.start + (other.before ? -origin.cells : origin.cells)
+                if (other.before) {
+                    low = Math.max(low, starts[other.key] + other.cells)
+                } else {
+                    high = Math.min(high, starts[other.key])
+                }
+            }
+            if (low + cells > high) {
+                return null
+            }
+            start = Math.max(low, Math.min(start, high - cells))
+        } else {
+            // (from the other side or the middle: those it has gone across move out of its way,
+            // as far as they have to)
+            start = Math.max(low + goneBefore, Math.min(start, high - goneAfter - cells))
+            let limit = start
+            for (const other of others.filter(other => other.gone && other.before).sort((a, b) => b.start - a.start)) {
+                limit = starts[other.key] = Math.min(other.start, limit - other.cells)
+            }
+            limit = start + cells
+            for (const other of others.filter(other => other.gone && !other.before).sort((a, b) => a.start - b.start)) {
+                starts[other.key] = Math.max(other.start, limit)
+                limit = starts[other.key] + other.cells
+            }
+        }
+        // (the blocks shown here at the slots they are in now; those not shown on this page
+        // keep theirs, among them by their slot)
+        starts[root.dragKey] = start
+        const spots = root.startSpots.filter(spot => spot.key !== root.dragKey)
+                                      .map(spot => ({ key: spot.key, side: spot.side,
+                                                      cell: spot.side === side && placed[spot.key] !== undefined
+                                                            ? (starts[spot.key] ?? placed[spot.key].start) : spot.cell }))
+        spots.push({ key: root.dragKey, side: side, cell: start })
+        const order = spots.map((spot, index) => ({ spot: spot, index: index, own: spot.key === root.dragKey }))
+        const sideOf = order.filter(entry => entry.spot.side === side)
+                            .sort((a, b) => a.spot.cell - b.spot.cell || (a.own ? -1 : b.own ? 1 : a.index - b.index))
+        const rest = order.filter(entry => entry.spot.side !== side).map(entry => entry.spot)
+        const sorted = sideOf.map(entry => entry.spot)
+        return { spots: side === "L" ? sorted.concat(rest) : rest.concat(sorted), start: start }
+    }
+
+    // Where the dragged block (its middle at mid, from the edge of the side) is with each of the
+    // others of that side, from where it was (fresh: it has just come to that side, from: its
+    // middle then, or -1 where that is now).
+    function updatePassed(side: string, mid: real, fresh: bool, from: real) : void {
+        const width = root.row.width
+        const placed = root.startPlaced
+        const passed = fresh ? {} : Object.assign({}, root.passed)
+        for (const key in placed) {
+            const spot = placed[key]
+            if (key === root.dragKey || spot.side !== side) {
+                continue
+            }
+            // (its ends, from the edge of the side)
+            const near = side === "L" ? spot.x : width - spot.x - spot.width
+            const far = near + spot.width
+            let state = passed[key]
+            if (state === undefined) {
+                const was = from < 0 ? mid : from
+                const rel = was > (near + far) / 2 ? "B" : "A"
+                state = { rel: rel, base: rel, back: 0 }
+            } else {
+                state = Object.assign({}, state)
+            }
+            if (state.rel === state.base) {
+                // (gone across it: as far as swapTrigger of it, from the side it came from)
+                const point = state.base === "A" ? near + root.swapTrigger * spot.width
+                                                 : far - root.swapTrigger * spot.width
+                if (state.base === "A" ? mid > point : mid < point) {
+                    state.rel = state.base === "A" ? "B" : "A"
+                    state.back = state.base === "A" ? point - root.swapDeadZone : point + root.swapDeadZone
+                }
+            } else if (state.base === "A" ? mid < state.back : mid > state.back) {
+                state.rel = state.base
+            }
+            passed[key] = state
+        }
+        root.passed = passed
+    }
+
+    // the spots shown while dragging (the others slide aside, and back)
+    function preview(spots: var) : void {
+        if (root.textOf(spots) === root.spotsText) {
+            return
+        }
+        root.sliding = true
+        slideEnd.restart()
+        root.spots = spots
+        root.relayout()
     }
 
     // the pointer, in the row's coordinates
@@ -458,19 +708,81 @@ Item {
         // the slots it is in: as far from the picture as the slots are from the button now
         const own = root.placed[root.dragKey]
         const centre = root.ghostX - (root.dragSpot.x - own.x) + own.width / 2
-        // the page's name near the middle of the bar: in the very middle (whatever is there
-        // keeps clear of it)
-        if (root.block(root.dragKey).centres && Math.abs(centre - root.row.width / 2) < root.centreReach) {
-            root.target = { side: "C", cell: 0, x: Math.round((root.row.width - own.width) / 2), width: own.width }
+        // The page's name over the middle of the bar: in the very middle (whatever is there
+        // keeps clear of it), once swapTrigger of it is over that spot; and back out once less
+        // is, by swapDeadZone.
+        const width = root.row.width
+        const reach = (1 - root.swapTrigger) * own.width + (root.aimSide === "C" ? root.swapDeadZone : 0)
+        if (root.block(root.dragKey).centres && Math.abs(centre - width / 2) <= reach) {
+            root.lastCentre = centre
+            if (root.aimSide !== "C") {
+                root.aimSide = "C"
+                root.passed = {}
+                root.target = { side: "C", cell: 0, x: Math.round((width - own.width) / 2), width: own.width }
+                root.preview(root.withSpot(root.target))
+            }
             return
         }
-        let best = null
-        for (const slot of root.emptySlots(own.cells)) {
-            if (best === null || Math.abs(slot.x + slot.width / 2 - centre) < Math.abs(best.x + best.width / 2 - centre)) {
-                best = slot
-            }
+        // The slot under it, on the side of the bar it is on (each side up to the middle; it
+        // goes over to the other side once its middle is past the middle of the bar, which is
+        // the middle of the name there, and back once it is back past it by swapDeadZone).
+        const seam = Math.floor((width / 2 - root.cell / 2) / root.pitch) * root.pitch + root.cell
+        // (it stays on its own side until its middle goes over the middle of the bar: where the
+        // bar is full, a side's blocks can be past it)
+        const over = root.swapDeadZone
+        const origin = root.startPlaced[root.dragKey]
+        const before = root.aimSide !== "" ? root.aimSide
+                     : origin.side !== "C" ? origin.side : (centre < width / 2 ? "L" : "R")
+        const was = root.lastCentre < 0 ? centre : root.lastCentre
+        root.lastCentre = centre
+        let side = before
+        if (before === "L" && was <= width / 2 + over && centre > width / 2 + over) {
+            side = "R"
+        } else if (before === "R" && was >= width / 2 - over && centre < width / 2 - over) {
+            side = "L"
+        } else if (before === "C") {
+            side = centre < width / 2 ? "L" : "R"
         }
-        root.target = best
+        // (where it is, in slots from its edge, and its middle from that edge)
+        const exact = side === "L" ? (centre - own.width / 2) / root.pitch
+                                   : (width + root.gap - centre + own.width / 2) / root.pitch - own.cells
+        const mid = side === "L" ? centre : width - centre
+        const fresh = side !== root.aimSide
+        // (from where it was, where it starts on that side)
+        const from = root.aimSide === "" && origin.side === side
+                     ? (side === "L" ? origin.x + origin.width / 2 : width - origin.x - origin.width / 2) : -1
+        root.updatePassed(side, mid, fresh, from)
+        let start = Math.round(exact)
+        if (!fresh && Math.abs(exact - root.aimStart) < 0.5 + root.deadZone) {
+            // (not clearly past the middle of the next slot: where it was)
+            start = root.aimStart
+        }
+        if (side === "L") {
+            start = Math.max(0, Math.min(start, Math.floor((seam + root.gap + 0.5) / root.pitch) - own.cells))
+        } else {
+            start = Math.max(0, Math.min(start, Math.floor((width - seam + 0.5) / root.pitch) - own.cells))
+        }
+        root.aimSide = side
+        root.aimStart = start
+        const room = root.madeRoom(side, start, own.cells)
+        let spots = room === null ? null : room.spots
+        if (room !== null) {
+            start = room.start
+        }
+        let target = null
+        if (spots !== null) {
+            target = { side: side, cell: start, x: root.slotX(side, start, own.cells), width: own.width }
+        } else {
+            // (no room on that side: the empty slot nearest to it, as before)
+            for (const slot of root.emptySlots(own.cells, root.startPlaced)) {
+                if (target === null || Math.abs(slot.x + slot.width / 2 - centre) < Math.abs(target.x + target.width / 2 - centre)) {
+                    target = slot
+                }
+            }
+            spots = target === null ? root.startSpots : root.withSpot(target)
+        }
+        root.target = target
+        root.preview(spots)
     }
 
     function end() : void {
@@ -481,18 +793,7 @@ Item {
             root.cancel()
             return
         }
-        // in its slot: before the others of that side at the same spot or further along
-        const target = root.target
-        const spots = root.spots.filter(spot => spot.key !== root.dragKey)
-        let at = target.side === "C" ? 0 : spots.findIndex(spot => spot.side === target.side && spot.cell >= target.cell)
-        if (at < 0) {
-            const last = spots.map(spot => spot.side).lastIndexOf(target.side)
-            at = last < 0 ? (target.side === "L" ? 0 : spots.length) : last + 1
-        }
-        spots.splice(at, 0, { key: root.dragKey, side: target.side, cell: target.cell })
-        root.sliding = true
-        slideEnd.restart()
-        root.spots = spots
+        // (the others are already where they go: as shown while it was dragged)
         root.relayout()
         // it glides into its spot, then it is the button again
         root.landing = true
@@ -506,6 +807,8 @@ Item {
         }
         land.stop()
         root.landing = false
+        root.sliding = true
+        slideEnd.restart()
         root.spots = root.startSpots
         root.relayout()
         root.dragKey = ""
@@ -583,8 +886,9 @@ Item {
 
         target: root
         property: "ghostX"
-        duration: 130
-        easing.type: Easing.OutCubic
+        duration: root.slideTime
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: root.slideCurve
         onFinished: {
             if (!root.fits()) {
                 // no room for it there: back to where it came from
@@ -604,7 +908,7 @@ Item {
     Timer {
         id: slideEnd
 
-        interval: 400
+        interval: root.slideTime + 100
         onTriggered: root.sliding = false
     }
 
@@ -637,44 +941,13 @@ Item {
                 target: slide
                 property: "x"
                 to: 0
-                duration: 180
-                easing.type: Easing.OutCubic
+                duration: root.slideTime
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.slideCurve
             }
 
             Component.onCompleted: slide.last = slide.item.x
         }
-    }
-
-    // While a block is dragged: the empty slots, faint, and the one it would drop into, lit.
-    // (None of it is there otherwise: the bar looks as it always does.)
-    Repeater {
-        model: root.dragging && !root.landing ? root.freeSlots : []
-
-        Rectangle {
-            required property var modelData
-
-            x: modelData.x
-            y: Math.round((root.height - height) / 2)
-            width: modelData.width
-            height: root.slotHeight
-            radius: 4
-            color: Qt.rgba(1, 1, 1, 0.03)
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.12)
-        }
-    }
-
-    // (the lit one: under the picture of the block, and its edge over it, to be seen there too)
-    Rectangle {
-        id: lit
-
-        visible: root.dragging && !root.landing && root.target !== null
-        x: root.target ? root.target.x : 0
-        y: Math.round((root.height - height) / 2)
-        width: root.target ? root.target.width : 0
-        height: root.slotHeight
-        radius: 4
-        color: Qt.rgba(1, 1, 1, 0.14)
     }
 
     // (The lift's effect, drawn once at the start, next to nothing of it to see: without it the
@@ -749,25 +1022,28 @@ Item {
         }
     }
 
-    // the middle of the bar, while the page's name would be put there
-    Rectangle {
-        visible: lit.visible && root.target.side === "C"
-        x: Math.round(root.row.width / 2) - 1
-        y: 0
-        width: 2
-        height: root.height
-        color: Qt.rgba(1, 1, 1, 0.85)
-    }
+    // While a block is dragged: two thin white bars, one hugging each side of its picture,
+    // moving with it exactly (where it goes is shown by the others moving aside). (None of it
+    // is there otherwise.)
+    readonly property bool marked: root.dragging && !root.landing
 
-    Rectangle {
-        visible: lit.visible
-        x: lit.x
-        y: lit.y
-        width: lit.width
-        height: lit.height
-        radius: lit.radius
-        color: "transparent"
-        border.width: 2
-        border.color: Qt.rgba(1, 1, 1, 0.75)
+    Repeater {
+        model: 2
+
+        Rectangle {
+            required property int index
+            // (the picture's sides, as large as it is drawn)
+            readonly property real side: ghost.x + ghost.width / 2 + (index === 0 ? -1 : 1) * ghost.width * ghost.scale / 2
+            readonly property real at: index === 0 ? side - root.gap / 2 : side + root.gap / 2
+
+            visible: root.marked
+            // (at the ends of the bar: just inside it)
+            x: Math.max(0, Math.min(root.width - width, Math.round(at - width / 2)))
+            y: Math.round((root.height - height) / 2)
+            width: root.markWidth
+            height: root.slotHeight
+            radius: width / 2
+            color: "#ffffff"
+        }
     }
 }

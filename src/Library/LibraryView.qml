@@ -13,6 +13,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Shapes
+import QtQuick.Effects
 
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
@@ -363,6 +364,12 @@ Item {
     readonly property int barIconSize: barZoom > 1 ? Math.round(Kirigami.Units.iconSizes.smallMedium * barZoom) : 0
     readonly property real barTitleSize: headingSize.font.pointSize * barZoom
 
+    // the name with a thin space on each side of "Tube" (room for its red box, see barTitle)
+    function withTubeRoom(name: string) : string {
+        const at = name.toLowerCase().indexOf("tube")
+        return name.slice(0, at) + "\u2009" + name.slice(at, at + 4) + "\u2009" + name.slice(at + 4)
+    }
+
     // (the size of a page name, to make it larger)
     Kirigami.Heading {
         id: headingSize
@@ -482,6 +489,24 @@ Item {
     property bool setupOpen: false
     // the gear on the home screen was clicked
     signal settingsRequested()
+    // the window the library is in is full screen; toggled from the top bar's menu
+    property bool fullScreen: false
+    signal fullScreenToggleRequested()
+
+    // F11: the library full screen, or not (in whichever window it is)
+    Shortcut {
+        sequence: "F11"
+        enabled: root.visible
+        onActivated: root.fullScreenToggleRequested()
+    }
+    // F as well, in the library's own window (with a TV connected): in the player's window the
+    // player's F (its Toggle Fullscreen) already does the same there, and one key is not taken twice
+    property bool fullScreenKeyF: false
+    Shortcut {
+        sequence: "F"
+        enabled: root.visible && root.fullScreenKeyF
+        onActivated: root.fullScreenToggleRequested()
+    }
 
     // the Help menu's "Support The Gallery": the same window as the Donate button's
     function openDonate() : void {
@@ -1343,22 +1368,28 @@ Item {
             // (its own height as it was made, times the size it is dragged to)
             Layout.preferredHeight: Math.round(implicitHeight * root.barZoom)
 
-            // right-click on an empty part of the bar: its buttons back in their own order
+            // right-click anywhere on the bar (but on what has a menu of its own): lock its size
+            // or its buttons, or its buttons back in their own order
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.RightButton
-                onPressed: mouse => {
-                    const spot = mapToItem(toolRow, mouse.x, mouse.y)
-                    const under = toolRow.childAt(spot.x, spot.y)
-                    mouse.accepted = under === null
+                onClicked: mouse => {
+                    // on a section's name (on its own page): its Special font too, at the top
+                    const onName = barTitle.visible && barTitle.sectionKey !== ""
+                                   && barTitle.contains(mapToItem(barTitle, mouse.x, mouse.y))
+                    barMenu.section = onName ? barTitle.sectionKey : ""
+                    barMenu.popup()
                 }
-                onClicked: barMenu.popup()
             }
 
             // Its bottom edge: dragged down the bar is taller, up shorter (from its size as it
-            // was made to 2.5 times that); a double-click puts it back to that.
+            // was made to 2.5 times that); a double-click puts it back to that. Not while its size
+            // is locked (right-click on the bar: Lock header size): then it stays as it is, and a
+            // try at dragging it shows why.
             MouseArea {
                 id: barEdge
+
+                readonly property bool locked: LibrarySettings.headerSizeLocked
 
                 property real startY: 0
                 property real startHeight: 1
@@ -1374,15 +1405,24 @@ Item {
                 hoverEnabled: true
                 preventStealing: true
                 // (on it, and all the while it is dragged)
-                readonly property bool resizing: containsMouse || pressed
+                readonly property bool resizing: (containsMouse || pressed) && !locked
                 onResizingChanged: library.setResizeCursor(resizing)
                 onPressed: mouse => {
+                    hinted = false
                     startY = mapToItem(root, mouse.x, mouse.y).y
                     startHeight = Math.max(1, libraryToolBar.height)
                     startZoom = root.barZoom
                 }
+                // (this press was told the size is locked)
+                property bool hinted: false
                 onPositionChanged: mouse => {
-                    if (pressed) {
+                    if (pressed && locked) {
+                        if (!hinted && Math.abs(mapToItem(root, mouse.x, mouse.y).y - startY) > 6 * root.barZoom) {
+                            hinted = true
+                            topBar.lockedHint(mapToItem(toolRow, mouse.x, mouse.y).x,
+                                              "Header size is locked (right-click to unlock)")
+                        }
+                    } else if (pressed) {
                         const down = mapToItem(root, mouse.x, mouse.y).y - startY
                         root.barZoomDragged = Math.max(1, Math.min(2.5, startZoom * (startHeight + down) / startHeight))
                     }
@@ -1395,6 +1435,9 @@ Item {
                     }
                 }
                 onDoubleClicked: {
+                    if (locked) {
+                        return
+                    }
                     root.barZoomDragged = 0
                     LibrarySettings.headerZoom = 1
                     LibrarySettings.save()
@@ -1445,13 +1488,35 @@ Item {
                           : root.currentGenre
                             ? root.currentGenre.name
                             : root.currentCategory
-                              ? root.currentCategory.name
+                              ? (tubeBoxShown ? root.withTubeRoom(root.currentCategory.name)
+                                 : capitalsShown ? root.currentCategory.name.toUpperCase() : root.currentCategory.name)
                               : KI18n.i18nc("@title", "Library")
+                    // the YouTube Videos page: "Tube" in a red box, as in YouTube's classic logo
+                    // (a thin space on each side of it makes room for the box); not with its
+                    // Special font off
+                    readonly property bool tubeBoxShown: sectionKey === "youtube videos" && sectionFont !== null
+                                                         && root.currentCategory.name.toLowerCase().includes("tube")
+                    // (in capitals, where the section's lettering is in them)
+                    readonly property bool capitalsShown: sectionFont !== null && sectionFont.lettering !== null
+                                                          && sectionFont.lettering.capitals === true
                     property int splitAt: -1
+                    // on a main section's own page its name is in that section's font (see
+                    // SectionFonts.qml), unless that was switched off (right-click on the name:
+                    // Special font); a show's or a genre's name is in the normal one
+                    readonly property string sectionKey: root.currentTitle === null && !root.currentGenre && root.currentCategory !== null
+                                                         ? SectionFonts.keyOf(root.currentCategory.name) : ""
+                    readonly property var sectionFont: sectionKey !== "" && !LibrarySettings.sectionFontsOff.includes(sectionKey)
+                                                       ? SectionFonts.of(root.currentCategory.name) : null
                     // how wide it is on one line, and where it breaks best onto two (at the space
                     // that makes the longer of the two lines the shortest)
-                    readonly property real oneLineWidth: titleMetrics.advanceWidth(fullName)
+                    // (measured again whenever the text is laid out again: a font just loaded can
+                    // measure differently a moment later, with nothing else about it changed)
+                    readonly property real oneLineWidth: {
+                        implicitWidth
+                        return titleMetrics.advanceWidth(fullName) + letteringRoom
+                    }
                     readonly property var twoLines: {
+                        implicitWidth
                         let best = { at: -1, width: oneLineWidth }
                         for (let at = fullName.indexOf(" "); at > 0; at = fullName.indexOf(" ", at + 1)) {
                             const first = fullName.slice(0, at).trim()
@@ -1467,7 +1532,28 @@ Item {
                         return best
                     }
 
-                    font.pointSize: root.barTitleSize
+                    font.pointSize: root.barTitleSize * (sectionFont ? sectionFont.scale : 1)
+                    font.family: sectionFont ? sectionFont.family : headingSize.font.family
+                    font.bold: sectionFont ? sectionFont.bold : headingSize.font.bold
+                    font.variableAxes: sectionFont ? sectionFont.axes : ({})
+                    // (and in the section's own colour; the Anime and Cartoons pages' names are drawn,
+                    // see lettering. With its Special font off the name is plain: normal font and colour.)
+                    readonly property var letteringStyle: sectionFont !== null ? sectionFont.lettering : null
+                    // (the lettering's outlines, from the size the name is in; its letters a little
+                    // apart, and room for the outlines at both ends)
+                    readonly property real letteringSize: sectionFont !== null ? root.barTitleSize * sectionFont.scale * 4 / 3 : 0
+                    readonly property real innerWidth: letteringStyle && letteringStyle.inner > 0 ? Math.max(1, letteringSize * letteringStyle.inner) : 0
+                    readonly property real outlineWidth: letteringStyle ? innerWidth + (letteringStyle.outer > 0 ? Math.max(1, letteringSize * letteringStyle.outer) : 0) : 0
+                    // (how deep its 3D edge is, and how far right it goes for each unit down)
+                    readonly property real letteringDepth: letteringStyle && letteringStyle.depth > 0 ? Math.max(1, letteringSize * letteringStyle.depth) : 0
+                    readonly property real letteringSlant: letteringStyle && letteringStyle.depthSlant > 0 ? letteringStyle.depthSlant : 0
+                    // (its letters apart by a part of the outlines' width, or of the name's size: gap)
+                    font.letterSpacing: letteringStyle ? (letteringStyle.gap !== undefined ? letteringSize * letteringStyle.gap
+                                                                                          : outlineWidth * letteringStyle.spacing) : 0
+                    readonly property real letteringRoom: letteringStyle ? Math.ceil(outlineWidth * 2.6 + letteringDepth * letteringSlant) : 0
+                    color: sectionFont === null ? headingSize.color
+                           : letteringStyle ? "transparent"
+                           : SectionFonts.colourOf(root.currentCategory.name)
                     text: splitAt > 0 ? fullName.slice(0, splitAt).trim() + "\n" + fullName.slice(splitAt + 1).trim() : fullName
                     textFormat: Text.PlainText
                     level: 2
@@ -1485,6 +1571,641 @@ Item {
                         id: titleMetrics
 
                         font: barTitle.font
+                    }
+
+                    // the red box behind "Tube": around its capitals' height, with corners a
+                    // third of its height, on the line "Tube" is on
+                    Rectangle {
+                        readonly property var box: {
+                            titleMetrics.font // (measured again with the font it is in now)
+                            barTitle.implicitWidth
+                            const name = barTitle.fullName
+                            const at = name.indexOf("\u2009")
+                            if (!barTitle.tubeBoxShown || at < 0) {
+                                return null
+                            }
+                            const split = barTitle.splitAt
+                            const second = split > 0 && split < at
+                            const line = split > 0 ? (second ? name.slice(split + 1).trim() : name.slice(0, split).trim()) : name
+                            const start = line.indexOf("\u2009")
+                            const thin = titleMetrics.advanceWidth("\u2009")
+                            const lineX = (barTitle.width - titleMetrics.advanceWidth(line)) / 2
+                            const left = lineX + titleMetrics.advanceWidth(line.slice(0, start)) + thin * 0.2
+                            const right = lineX + titleMetrics.advanceWidth(line.slice(0, start + 5)) + thin * 0.8
+                            const lineHeight = barTitle.lineCount > 0 ? barTitle.contentHeight / barTitle.lineCount : barTitle.contentHeight
+                            const capHeight = titleMetrics.tightBoundingRect("T").height
+                            const height = capHeight * 1.7
+                            const capMiddle = (second ? lineHeight : 0) + titleMetrics.ascent - capHeight / 2
+                            return { x: left, y: capMiddle - height / 2, width: right - left, height: height }
+                        }
+
+                        visible: box !== null
+                        z: -1
+                        x: box ? box.x : 0
+                        y: box ? box.y : 0
+                        width: box ? box.width : 0
+                        height: box ? box.height : 0
+                        radius: height / 3
+                        color: SectionFonts.tubeRed
+                    }
+
+                    // The Anime and Cartoons pages' names (see SectionFonts.qml): filled (from one
+                    // colour at the top of the letters to another at the bottom), with an even outline
+                    // (or two) and a small shadow, the whole name as one smooth outline (drawn as
+                    // shapes, crisp at any size), its letters level and a little apart; on Anime
+                    // with fine screentone dots over the lower part of the letters. Where the name's
+                    // own text would be (it is not drawn then, see its colour), and as large as it.
+                    Item {
+                        id: lettering
+
+                        readonly property var style: barTitle.letteringStyle
+                        readonly property string text: style ? barTitle.fullName : ""
+                        // (letters of very many small parts, as a worn font's, are drawn as text: as
+                        // shapes they take seconds to make; their face and shadow, see faceText)
+                        readonly property bool textFace: style !== null && style.textFace === true
+                        readonly property string shapeText: textFace ? "" : text
+                        // (where the text's line starts, for those: its letters' baseline less its ascent)
+                        readonly property real lineTop: textY - bounds.y - titleMetrics.ascent
+                        // (the outlines' and shadow's sizes from the name's: they grow with the bar)
+                        readonly property real thick: barTitle.outlineWidth
+                        readonly property real inner: barTitle.innerWidth
+                        // (how far the font's letters lean, to stand them straight: see transform)
+                        readonly property real upright: style ? style.upright : 0
+                        // (where it is drawn, so that it falls as far right of the letters once they
+                        // are stood straight)
+                        // (and how deep its 3D edge is, if it has one: its shadow is then under that, soft)
+                        readonly property real depth: barTitle.letteringDepth
+                        readonly property real slant: barTitle.letteringSlant
+                        // (a thin highlight along the letters' top and left edges, if they have one: the
+                        // letters in its colour, their face that much further down and right)
+                        readonly property real highlight: style && style.highlight > 0 ? Math.max(1, barTitle.letteringSize * style.highlight) : 0
+                        readonly property real shadowBlur: style && style.shadowBlur > 0 ? barTitle.letteringSize * style.shadowBlur : 0
+                        // (scratches cut out of the letters, if they have them: see scratchLayer)
+                        readonly property bool scratched: style !== null && style.scratches > 0
+                        readonly property point shadow: style && style.shadowOffset !== undefined
+                                                        ? Qt.point(barTitle.letteringSize * style.shadowOffset[0] + depth * slant,
+                                                                   depth + barTitle.letteringSize * style.shadowOffset[1])
+                                                        : Qt.point(thick * 0.6 - upright * thick * 1.1, thick * 1.1)
+                        // where the text starts, how far its tops are below its line's top, and how
+                        // wide and tall its letters are
+                        readonly property real textWidth: {
+                            titleMetrics.font // (measured again with the font it is in now)
+                            barTitle.implicitWidth
+                            return titleMetrics.advanceWidth(barTitle.fullName) - barTitle.font.letterSpacing
+                        }
+                        readonly property rect bounds: {
+                            titleMetrics.font
+                            barTitle.implicitWidth
+                            return titleMetrics.tightBoundingRect(barTitle.fullName)
+                        }
+                        // (with snap, the text starts on whole pixels of the screen: its edges crisp,
+                        // not between two pixels)
+                        readonly property bool snap: style !== null && style.snap === true
+                        readonly property point origin: {
+                            barTitle.x; barTitle.y; barTitle.width; barTitle.height
+                            lettering.Window.width; lettering.Window.height
+                            return snap ? lettering.mapToItem(null, 0, 0) : Qt.point(0, 0)
+                        }
+                        function onPixel(at: real, origin: real) : real {
+                            if (!snap) {
+                                return at
+                            }
+                            const ratio = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+                            return Math.round((origin + at) * ratio) / ratio - origin
+                        }
+                        // (with snap its visible letters are in the middle, not the room the font
+                        // leaves around them: that is more on one side in some fonts; with their 3D
+                        // edge where it goes right, or their highlight)
+                        // (letters drawn as text: in the middle as the text item lays them out, which at
+                        // small sizes is not quite as measured)
+                        readonly property real textX: onPixel(textFace ? (barTitle.width - (faceText.implicitWidth - barTitle.font.letterSpacing)) / 2
+                                                              : snap ? (barTitle.width - bounds.width - Math.max(depth * slant, highlight)) / 2 - bounds.x
+                                                                     : (barTitle.width - textWidth) / 2, origin.x)
+                        // (letters with a 3D edge a little higher, the edge's depth halved: the whole
+                        // of them in the middle)
+                        readonly property real textY: {
+                            titleMetrics.font
+                            return onPixel(titleMetrics.ascent + bounds.y - depth / 2, origin.y)
+                        }
+                        // (letters that lean are stood straight: each part of them moved back left as
+                        // far as it leans, around the middle of their height, so they stay where
+                        // they were. Each shape is stood straight itself, before it is drawn: its
+                        // outlines as even, and its edges as crisp.)
+                        readonly property matrix4x4 straighten: {
+                            const middle = textY + bounds.height / 2
+                            return Qt.matrix4x4(1, upright, 0, -upright * middle,
+                                                0, 1, 0, 0,
+                                                0, 0, 1, 0,
+                                                0, 0, 0, 1)
+                        }
+
+                        visible: style !== null
+                        anchors.fill: parent
+
+                        // the shadow: the outlined name, a little down and to the right, see-through
+                        // (made see-through as one, so that where its parts overlap is no darker; a
+                        // soft one with room around it to be soft in)
+                        Item {
+                            readonly property int room: Math.ceil(lettering.shadowBlur * 2)
+
+                            anchors.fill: parent
+                            anchors.margins: -room
+                            opacity: lettering.style && lettering.style.shadowOpacity !== undefined ? lettering.style.shadowOpacity : 0.45
+                            layer.enabled: lettering.visible
+                            layer.samples: 4
+                            layer.effect: lettering.shadowBlur > 0 ? softShadow : null
+
+                            Component {
+                                id: softShadow
+
+                                MultiEffect {
+                                    blurEnabled: true
+                                    blur: 1
+                                    blurMax: Math.max(1, Math.round(lettering.shadowBlur))
+                                    autoPaddingEnabled: false
+                                }
+                            }
+
+                            Shape {
+                                x: parent.room
+                                y: parent.room
+                                width: lettering.width
+                                height: lettering.height
+                                preferredRendererType: Shape.CurveRenderer
+                                transform: Matrix4x4 { matrix: lettering.straighten }
+
+                                ShapePath {
+                                    strokeColor: lettering.thick > 0 ? "black" : "transparent"
+                                    strokeWidth: lettering.thick > 0 ? lettering.thick * 2 : -1
+                                    // (letters made of overlapping parts are filled where they overlap)
+                                    fillRule: ShapePath.WindingFill
+                                    fillColor: "black"
+                                    joinStyle: ShapePath.RoundJoin
+                                    capStyle: ShapePath.RoundCap
+
+                                    PathText {
+                                        x: lettering.textX + lettering.shadow.x
+                                        y: lettering.textY + lettering.shadow.y
+                                        font: barTitle.font
+                                        text: lettering.shapeText
+                                    }
+                                }
+                            }
+                            Text {
+                                x: parent.room + lettering.textX + lettering.shadow.x
+                                y: parent.room + lettering.lineTop + lettering.shadow.y
+                                visible: lettering.textFace
+                                font: barTitle.font
+                                color: "black"
+                                textFormat: Text.PlainText
+                                text: lettering.textFace ? lettering.text : ""
+                            }
+                        }
+                        // the 3D edge: the outlined letters again and again, each a little further down
+                        // (and right, where it slants),
+                        // from the back (darkest) to the front (as many as it is pixels deep: solid)
+                        Repeater {
+                            model: lettering.depth > 0 ? Math.ceil(lettering.depth) : 0
+
+                            Shape {
+                                id: edgeLayer
+
+                                required property int index
+                                readonly property int count: Math.ceil(lettering.depth)
+                                // (0 at the back, 1 at the front)
+                                readonly property real toFront: count > 1 ? index / (count - 1) : 1
+                                readonly property color front: lettering.style ? lettering.style.edgeFront : "transparent"
+                                readonly property color back: lettering.style ? lettering.style.edgeBack : "transparent"
+                                // (how far down this one is)
+                                readonly property real down: lettering.depth * (count - index) / count
+
+                                width: lettering.width
+                                height: lettering.height
+                                preferredRendererType: Shape.CurveRenderer
+                                transform: Matrix4x4 { matrix: lettering.straighten }
+
+                                ShapePath {
+                                    readonly property color colour: Qt.tint(edgeLayer.back, Qt.rgba(edgeLayer.front.r, edgeLayer.front.g,
+                                                                                                    edgeLayer.front.b, edgeLayer.toFront))
+                                    strokeColor: lettering.thick > 0 ? colour : "transparent"
+                                    strokeWidth: lettering.thick > 0 ? lettering.thick * 2 : -1
+                                    fillRule: ShapePath.WindingFill
+                                    fillColor: colour
+                                    joinStyle: ShapePath.RoundJoin
+                                    capStyle: ShapePath.RoundCap
+
+                                    PathText {
+                                        x: lettering.textX + lettering.slant * edgeLayer.down
+                                        y: lettering.textY + edgeLayer.down
+                                        font: barTitle.font
+                                        text: lettering.text
+                                    }
+                                }
+                            }
+                        }
+                        // the outer outline, the inner one, and the letters inside them
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            transform: Matrix4x4 { matrix: lettering.straighten }
+
+                            ShapePath {
+                                strokeColor: lettering.style && lettering.thick > 0 ? lettering.style.outerColour : "transparent"
+                                strokeWidth: lettering.thick > 0 ? lettering.thick * 2 : -1
+                                fillRule: ShapePath.WindingFill
+                                fillColor: strokeColor
+                                joinStyle: ShapePath.RoundJoin
+                                capStyle: ShapePath.RoundCap
+
+                                PathText {
+                                    x: lettering.textX
+                                    y: lettering.textY
+                                    font: barTitle.font
+                                    text: lettering.thick > 0 ? lettering.shapeText : ""
+                                }
+                            }
+                            ShapePath {
+                                strokeColor: lettering.style && lettering.inner > 0 ? lettering.style.innerColour : "transparent"
+                                strokeWidth: lettering.inner > 0 ? lettering.inner * 2 : -1
+                                fillRule: ShapePath.WindingFill
+                                fillColor: strokeColor
+                                joinStyle: ShapePath.RoundJoin
+                                capStyle: ShapePath.RoundCap
+
+                                PathText {
+                                    x: lettering.textX
+                                    y: lettering.textY
+                                    font: barTitle.font
+                                    text: lettering.inner > 0 ? lettering.shapeText : ""
+                                }
+                            }
+                            // (the highlight: the letters in its colour, under their face)
+                            ShapePath {
+                                strokeColor: "transparent"
+                                strokeWidth: -1
+                                fillRule: ShapePath.WindingFill
+                                fillColor: lettering.highlight > 0 ? lettering.style.highlightColour : "transparent"
+
+                                PathText {
+                                    x: lettering.textX
+                                    y: lettering.textY
+                                    font: barTitle.font
+                                    text: lettering.highlight > 0 ? lettering.shapeText : ""
+                                }
+                            }
+                            ShapePath {
+                                strokeColor: "transparent"
+                                strokeWidth: -1
+                                fillRule: ShapePath.WindingFill
+                                fillGradient: LinearGradient {
+                                    x1: 0
+                                    y1: lettering.textY + lettering.highlight
+                                    x2: 0
+                                    y2: lettering.textY + lettering.highlight + lettering.bounds.height
+
+                                    GradientStop { position: 0; color: lettering.style && !lettering.scratched ? lettering.style.fillTop : "transparent" }
+                                    GradientStop { position: 1; color: lettering.style && !lettering.scratched ? lettering.style.fillBottom : "transparent" }
+                                }
+
+                                PathText {
+                                    x: lettering.textX + lettering.highlight
+                                    y: lettering.textY + lettering.highlight
+                                    font: barTitle.font
+                                    text: lettering.shapeText
+                                }
+                            }
+                        }
+
+                        // (the face of letters drawn as text)
+                        Text {
+                            id: faceText
+
+                            x: lettering.textX
+                            y: lettering.lineTop
+                            visible: lettering.textFace
+                            font: barTitle.font
+                            color: lettering.style ? lettering.style.fillTop : "transparent"
+                            textFormat: Text.PlainText
+                            text: lettering.textFace ? lettering.text : ""
+                        }
+
+                        // Scratched letters: their face drawn through a mask with the scratches, chips
+                        // and nicks cut out of it (each letter its own, from where it is in the name,
+                        // so the same every time; finer ones too when the bar is larger). On whole
+                        // pixels of the screen, so the cuts are as crisp as the letters.
+                        Item {
+                            id: scratchLayer
+
+                            x: lettering.snap ? Math.round(lettering.origin.x) - lettering.origin.x : 0
+                            y: lettering.snap ? Math.round(lettering.origin.y) - lettering.origin.y : 0
+                            width: lettering.width
+                            height: lettering.height
+                            visible: lettering.scratched
+
+                            Item {
+                                id: scratchFace
+
+                                anchors.fill: parent
+
+                                Shape {
+                                    x: -scratchLayer.x
+                                    y: -scratchLayer.y
+                                    width: lettering.width
+                                    height: lettering.height
+                                    preferredRendererType: Shape.CurveRenderer
+                                    transform: Matrix4x4 { matrix: lettering.straighten }
+
+                                    ShapePath {
+                                        strokeColor: "transparent"
+                                        strokeWidth: -1
+                                        fillRule: ShapePath.WindingFill
+                                        fillGradient: LinearGradient {
+                                            x1: 0
+                                            y1: lettering.textY
+                                            x2: 0
+                                            y2: lettering.textY + lettering.bounds.height
+
+                                            GradientStop { position: 0; color: lettering.style ? lettering.style.fillTop : "transparent" }
+                                            GradientStop { position: 1; color: lettering.style ? lettering.style.fillBottom : "transparent" }
+                                        }
+
+                                        PathText {
+                                            x: lettering.textX
+                                            y: lettering.textY
+                                            font: barTitle.font
+                                            text: lettering.scratched ? lettering.text : ""
+                                        }
+                                    }
+                                }
+                            }
+                            // (white where the face shows, the scratches cut out of it)
+                            Canvas {
+                                id: scratchMask
+
+                                // (drawn again whenever where the letters are, or how large, changes)
+                                readonly property var place: [lettering.text, lettering.textX, lettering.textY, lettering.bounds.width,
+                                                              lettering.bounds.height, barTitle.letteringSize, root.barZoom,
+                                                              scratchLayer.x, scratchLayer.y, lettering.scratched]
+
+                                anchors.fill: parent
+                                onPlaceChanged: requestPaint()
+                                onPaint: {
+                                    const context = getContext("2d")
+                                    context.reset()
+                                    if (!lettering.scratched) {
+                                        return
+                                    }
+                                    context.fillStyle = "white"
+                                    context.fillRect(0, 0, width, height)
+                                    context.translate(-scratchLayer.x, -scratchLayer.y)
+                                    context.globalCompositeOperation = "destination-out"
+                                    context.fillStyle = "black"
+
+                                    const name = lettering.text
+                                    const size = barTitle.letteringSize
+                                    const strength = lettering.style.scratches
+                                    const detail = root.barZoom >= lettering.style.scratchDetailZoom
+                                    const baseline = lettering.textY - lettering.bounds.y
+                                    const line = Math.max(0.9, size * 0.02 * strength)
+                                    const chip = Math.max(1, size * 0.03 * strength)
+
+                                    // a thin sliver from one point to another, pointed at both ends
+                                    function sliver(x0, y0, x1, y1, width, random) {
+                                        const length = Math.hypot(x1 - x0, y1 - y0)
+                                        if (length < 1) {
+                                            return
+                                        }
+                                        const nx = -(y1 - y0) / length
+                                        const ny = (x1 - x0) / length
+                                        const widths = [0, 0.55, 1, 0.75, 0.35, 0]
+                                        const points = widths.map((w, k) => {
+                                            const t = k / (widths.length - 1)
+                                            return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t,
+                                                     half: width * w * (0.8 + random() * 0.4) / 2 }
+                                        })
+                                        context.beginPath()
+                                        points.forEach((p, k) => {
+                                            if (k === 0) {
+                                                context.moveTo(p.x + nx * p.half, p.y + ny * p.half)
+                                            } else {
+                                                context.lineTo(p.x + nx * p.half, p.y + ny * p.half)
+                                            }
+                                        })
+                                        for (let k = points.length - 1; k >= 0; --k) {
+                                            context.lineTo(points[k].x - nx * points[k].half, points[k].y - ny * points[k].half)
+                                        }
+                                        context.closePath()
+                                        context.fill()
+                                    }
+                                    // a small sharp chip around a point
+                                    function chipAt(x, y, sizeOf, random) {
+                                        context.beginPath()
+                                        const corners = 3 + Math.floor(random() * 2)
+                                        const turn = random() * Math.PI * 2
+                                        for (let k = 0; k < corners; ++k) {
+                                            const angle = turn + k * Math.PI * 2 / corners + (random() - 0.5) * 0.8
+                                            const reach = sizeOf * (0.35 + random() * 0.65)
+                                            const px = x + Math.cos(angle) * reach
+                                            const py = y + Math.sin(angle) * reach
+                                            if (k === 0) {
+                                                context.moveTo(px, py)
+                                            } else {
+                                                context.lineTo(px, py)
+                                            }
+                                        }
+                                        context.closePath()
+                                        context.fill()
+                                    }
+
+                                    for (let i = 0; i < name.length; ++i) {
+                                        const letter = name[i]
+                                        if (letter.trim() === "") {
+                                            continue
+                                        }
+                                        // (each letter's own, the same every time)
+                                        let seed = (letter.charCodeAt(0) * 7919 + i * 104729 + 12345) >>> 0
+                                        const random = () => {
+                                            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+                                            return seed / 4294967296
+                                        }
+                                        const box = titleMetrics.tightBoundingRect(letter)
+                                        const left = lettering.textX + titleMetrics.advanceWidth(name.slice(0, i)) + box.x
+                                        const top = baseline + box.y
+                                        const w = box.width
+                                        const h = box.height
+                                        // (mostly one way, now and then the other)
+                                        const way = random() < 0.7 ? 1 : -1
+
+                                        // long slashes across most of the letter, with chips along them
+                                        const long = 1 + (random() < 0.55 ? 1 : 0)
+                                        for (let k = 0; k < long; ++k) {
+                                            const startX = way > 0 ? left + w * (0.05 + random() * 0.4) : left + w * (0.55 + random() * 0.4)
+                                            const startY = top + h * random() * 0.25
+                                            const endX = startX + way * w * (0.3 + random() * 0.45)
+                                            const endY = top + h * (0.7 + random() * 0.3)
+                                            const width = line * (0.8 + random() * 0.5)
+                                            sliver(startX, startY, endX, endY, width, random)
+                                            const chips = 1 + Math.floor(random() * 3)
+                                            for (let c = 0; c < chips; ++c) {
+                                                const t = 0.15 + random() * 0.7
+                                                const side = random() < 0.5 ? -1 : 1
+                                                chipAt(startX + (endX - startX) * t + side * width * (0.6 + random()),
+                                                       startY + (endY - startY) * t, chip * (0.6 + random() * 0.7), random)
+                                            }
+                                        }
+                                        // short scratches here and there
+                                        const short = 1 + Math.floor(random() * 2) + (detail ? 2 : 0)
+                                        for (let k = 0; k < short; ++k) {
+                                            const length = h * (0.15 + random() * 0.3)
+                                            const angle = (random() < 0.8 ? way : -way) * (0.5 + random() * 0.6) + Math.PI / 2
+                                            const cx = left + w * (0.1 + random() * 0.8)
+                                            const cy = top + h * (0.1 + random() * 0.8)
+                                            const dx = Math.cos(angle) * length / 2
+                                            const dy = Math.sin(angle) * length / 2
+                                            sliver(cx - dx, cy - dy, cx + dx, cy + dy, line * (0.6 + random() * 0.4), random)
+                                        }
+                                        // rough nicks at its edges
+                                        const nicks = 1 + (random() < 0.6 ? 1 : 0)
+                                        for (let k = 0; k < nicks; ++k) {
+                                            const edge = Math.floor(random() * 4)
+                                            const along = 0.15 + random() * 0.7
+                                            const nx = edge === 0 ? left : edge === 1 ? left + w : left + w * along
+                                            const ny = edge === 2 ? top : edge === 3 ? top + h : top + h * along
+                                            chipAt(nx, ny, chip * (1 + random() * 0.8), random)
+                                        }
+                                        // fine flecks, when the bar is larger
+                                        if (detail) {
+                                            const flecks = 2 + Math.floor(random() * 3)
+                                            for (let k = 0; k < flecks; ++k) {
+                                                chipAt(left + w * random(), top + h * random(), chip * (0.4 + random() * 0.4), random)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            ShaderEffectSource {
+                                id: scratchFaceSource
+
+                                anchors.fill: parent
+                                visible: false
+                                sourceItem: lettering.scratched ? scratchFace : null
+                                hideSource: true
+                            }
+                            ShaderEffectSource {
+                                id: scratchMaskSource
+
+                                anchors.fill: parent
+                                visible: false
+                                sourceItem: lettering.scratched ? scratchMask : null
+                                hideSource: true
+                            }
+                            MultiEffect {
+                                anchors.fill: parent
+                                visible: lettering.scratched
+                                source: scratchFaceSource
+                                maskEnabled: true
+                                maskSource: scratchMaskSource
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin: 1.0
+                            }
+                        }
+
+                        // the screentone: fine dots, growing towards the bottom of the letters, only
+                        // inside them (the dots themselves are not stood straight: they are round)
+                        Canvas {
+                            id: screentone
+
+                            readonly property bool shown: lettering.style !== null && lettering.style.halftone === true
+                                                          && root.barZoom >= lettering.style.halftoneMinZoom
+                            // (drawn again whenever where the letters are changes)
+                            readonly property var place: [lettering.textX, lettering.textY, lettering.textWidth,
+                                                          lettering.bounds.height, barTitle.letteringSize, shown]
+
+                            anchors.fill: parent
+                            // (painted only while shown: it is drawn through the mask below instead)
+                            visible: shown
+                            onPlaceChanged: requestPaint()
+                            onPaint: {
+                                const context = getContext("2d")
+                                context.reset()
+                                if (!shown) {
+                                    return
+                                }
+                                const step = Math.max(2.5, barTitle.letteringSize * 0.075)
+                                const top = lettering.textY
+                                const height = lettering.bounds.height
+                                const from = top + height * 0.45
+                                context.fillStyle = Qt.rgba(184 / 255, 41 / 255, 0, lettering.style.halftoneAlpha)
+                                let row = 0
+                                for (let y = from; y < top + height + step; y += step * 0.866, ++row) {
+                                    const radius = step * 0.42 * Math.min(1, (y - from) / (height * 0.55))
+                                    if (radius < 0.3) {
+                                        continue
+                                    }
+                                    // (as far left and right as the letters reach once stood straight)
+                                    const lean = lettering.upright * height / 2
+                                    for (let x = lettering.textX - lettering.thick - lean + (row % 2 ? step / 2 : 0);
+                                         x < lettering.textX + lettering.textWidth + lettering.thick + lean; x += step) {
+                                        context.beginPath()
+                                        context.arc(x, y, radius, 0, 2 * Math.PI)
+                                        context.fill()
+                                    }
+                                }
+                            }
+                        }
+                        // (the letters' shape, stood straight, as the mask)
+                        Item {
+                            id: screentoneMask
+
+                            anchors.fill: parent
+                            // (drawn only as the mask, see below)
+                            visible: screentone.shown
+
+                            Shape {
+                                anchors.fill: parent
+                                preferredRendererType: Shape.CurveRenderer
+                                transform: Matrix4x4 { matrix: lettering.straighten }
+
+                                ShapePath {
+                                    strokeColor: "transparent"
+                                    strokeWidth: -1
+                                    fillRule: ShapePath.WindingFill
+                                    fillColor: "white"
+
+                                    PathText {
+                                        x: lettering.textX
+                                        y: lettering.textY
+                                        font: barTitle.font
+                                        text: screentone.shown ? lettering.text : ""
+                                    }
+                                }
+                            }
+                        }
+                        ShaderEffectSource {
+                            id: screentoneSource
+
+                            anchors.fill: parent
+                            visible: false
+                            sourceItem: screentone.shown ? screentone : null
+                            hideSource: true
+                        }
+                        ShaderEffectSource {
+                            id: screentoneMaskSource
+
+                            anchors.fill: parent
+                            visible: false
+                            sourceItem: screentone.shown ? screentoneMask : null
+                            hideSource: true
+                        }
+                        MultiEffect {
+                            anchors.fill: parent
+                            visible: screentone.shown
+                            source: screentoneSource
+                            maskEnabled: true
+                            maskSource: screentoneMaskSource
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 1.0
+                        }
                     }
                 }
 
@@ -1790,6 +2511,7 @@ Item {
                     id: tabLabelBox
 
                     zoom: root.barZoom
+                    tipShown: !topBar.dragging
 
                     // on the library's first page, and on a show's page: greyed out there
                     // unless a preset is switched on for the show (the labels come with a preset)
@@ -2211,6 +2933,9 @@ Item {
                 ]
                 cell: (root.barSmallWidth - root.barGap) / 2
                 gap: root.barGap
+                markWidth: Math.max(2, Math.round(2 * root.barZoom))
+                zoom: root.barZoom
+                locked: LibrarySettings.topBarLocked
                 slotHeight: root.barButtonHeight
                 // (the two sliders that were on the bar are one button now)
                 renamed: ({ showsPerRow: "perRow" })
@@ -3870,11 +4595,72 @@ Item {
     Menu {
         id: barMenu
 
+        // the section whose name was right-clicked ("anime"), "" anywhere else on the bar
+        property string section: ""
+
+        // that section's name in its own font (ticked) or in the normal one; each section its own
+        MenuItem {
+            text: "Special font"
+            visible: barMenu.section !== ""
+            height: visible ? implicitHeight : 0
+            checkable: true
+            checked: barMenu.section !== "" && !LibrarySettings.sectionFontsOff.includes(barMenu.section)
+            onToggled: {
+                const off = LibrarySettings.sectionFontsOff.filter(key => key !== barMenu.section)
+                if (!checked) {
+                    off.push(barMenu.section)
+                }
+                LibrarySettings.sectionFontsOff = off
+                LibrarySettings.save()
+                checked = Qt.binding(() => barMenu.section !== "" && !LibrarySettings.sectionFontsOff.includes(barMenu.section))
+            }
+        }
+
+        MenuSeparator {
+            visible: barMenu.section !== ""
+            height: visible ? implicitHeight : 0
+        }
+
         MenuItem {
             text: "Reset top bar layout"
             icon.name: "edit-reset"
             enabled: !topBar.isDefault
             onTriggered: topBar.reset()
+        }
+
+        MenuItem {
+            text: "Lock header size"
+            checkable: true
+            checked: LibrarySettings.headerSizeLocked
+            onToggled: {
+                LibrarySettings.headerSizeLocked = checked
+                LibrarySettings.save()
+                // (ticked or not as the setting is, whichever menu it was changed in)
+                checked = Qt.binding(() => LibrarySettings.headerSizeLocked)
+            }
+        }
+
+        MenuItem {
+            text: "Lock buttons"
+            checkable: true
+            checked: LibrarySettings.topBarLocked
+            onToggled: {
+                LibrarySettings.topBarLocked = checked
+                LibrarySettings.save()
+                // (ticked or not as the setting is, whichever menu it was changed in)
+                checked = Qt.binding(() => LibrarySettings.topBarLocked)
+            }
+        }
+
+        MenuItem {
+            text: "Full screen"
+            checkable: true
+            checked: root.fullScreen
+            onToggled: {
+                root.fullScreenToggleRequested()
+                // (ticked or not as the window is)
+                checked = Qt.binding(() => root.fullScreen)
+            }
         }
     }
 
@@ -3885,6 +4671,41 @@ Item {
             text: "Leave “Get more” out of this category"
             icon.name: "list-remove"
             onTriggered: Libraries.setFolderGetMore(root.currentCategory.path, false)
+        }
+
+        MenuItem {
+            text: "Lock header size"
+            checkable: true
+            checked: LibrarySettings.headerSizeLocked
+            onToggled: {
+                LibrarySettings.headerSizeLocked = checked
+                LibrarySettings.save()
+                // (ticked or not as the setting is, whichever menu it was changed in)
+                checked = Qt.binding(() => LibrarySettings.headerSizeLocked)
+            }
+        }
+
+        MenuItem {
+            text: "Lock buttons"
+            checkable: true
+            checked: LibrarySettings.topBarLocked
+            onToggled: {
+                LibrarySettings.topBarLocked = checked
+                LibrarySettings.save()
+                // (ticked or not as the setting is, whichever menu it was changed in)
+                checked = Qt.binding(() => LibrarySettings.topBarLocked)
+            }
+        }
+
+        MenuItem {
+            text: "Full screen"
+            checkable: true
+            checked: root.fullScreen
+            onToggled: {
+                root.fullScreenToggleRequested()
+                // (ticked or not as the window is)
+                checked = Qt.binding(() => root.fullScreen)
+            }
         }
     }
 

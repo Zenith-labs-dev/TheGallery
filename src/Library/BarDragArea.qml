@@ -7,9 +7,9 @@
 
 import QtQuick
 
-// Over a button of the library's top bar: a quick click is the button's click; pressed and held
-// for a moment, or pressed and moved a few pixels, the button is dragged along the bar instead
-// (see TopBarLayout), and that is never a click.
+// Over a button of the library's top bar: a click is the button's click; pressed and moved a
+// few pixels (as in Muon: 6, larger with a taller bar), the button is dragged along the bar
+// instead (see TopBarLayout), and that is never a click.
 MouseArea {
     id: root
 
@@ -24,17 +24,18 @@ MouseArea {
     property bool passClicks: false
     // (this press became a drag)
     property bool dragged: false
+    // (this press moved while the buttons are locked: told why nothing moves)
+    property bool hinted: false
     // the button is being dragged
     property bool held: false
     // where it was pressed, and how far the pointer goes before that is a drag
     property real pressX: 0
-    readonly property real slack: 6
+    readonly property real slack: 6 * root.bar.zoom
 
     function take() : void {
         if (!root.pressed || root.held || root.bar.dragging) {
             return
         }
-        holdTimer.stop()
         root.look(false)
         root.held = true
         root.dragged = true
@@ -62,15 +63,22 @@ MouseArea {
     onPressed: mouse => {
         root.held = false
         root.dragged = false
+        root.hinted = false
         root.pressX = mouse.x
         root.look(true)
-        holdTimer.restart()
     }
     onPositionChanged: mouse => {
         if (root.held) {
             root.bar.move(root.inRow(mouse.x))
         } else if (root.pressed) {
-            if (Math.abs(mouse.x - root.pressX) > root.slack) {
+            if (Math.abs(mouse.x - root.pressX) > root.slack && root.bar.locked) {
+                // (locked: no drag; let go on it, it is a click)
+                if (!root.hinted) {
+                    root.hinted = true
+                    root.bar.lockedHint(root.inRow(mouse.x), "Buttons are locked (right-click to unlock)")
+                }
+                root.look(root.containsMouse)
+            } else if (Math.abs(mouse.x - root.pressX) > root.slack) {
                 root.take()
             } else {
                 root.look(root.containsMouse)
@@ -78,7 +86,6 @@ MouseArea {
         }
     }
     onReleased: {
-        holdTimer.stop()
         root.look(false)
         if (root.held) {
             root.held = false
@@ -88,7 +95,6 @@ MouseArea {
         }
     }
     onCanceled: {
-        holdTimer.stop()
         root.look(false)
         if (root.held) {
             root.held = false
@@ -102,12 +108,5 @@ MouseArea {
         if (root.isButton) {
             root.parent.clicked()
         }
-    }
-
-    Timer {
-        id: holdTimer
-
-        interval: 250
-        onTriggered: root.take()
     }
 }
