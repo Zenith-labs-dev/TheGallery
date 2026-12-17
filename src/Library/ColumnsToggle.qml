@@ -71,16 +71,37 @@ Item {
         font: nameLabel.font
     }
 
-    // the frame the style draws under the mouse, as on the buttons
-    StylePrivate.StyleItem {
+    // What the style draws under the mouse, as on the buttons. Its frame has round corners and
+    // this box has none: only the middle of it is seen, with the same two lines around it, square.
+    Rectangle {
         anchors.centerIn: parent
         width: root.width
         height: root.boxHeight
-        control: root
-        elementType: "toolbutton"
-        hover: hover.hovered
-        flat: true
-        text: ""
+        color: "#0b0b0b"
+        visible: hover.hovered
+
+        Item {
+            anchors.fill: parent
+            anchors.margins: 1
+            clip: true
+
+            StylePrivate.StyleItem {
+                anchors.fill: parent
+                anchors.margins: -6
+                control: root
+                elementType: "toolbutton"
+                hover: hover.hovered
+                flat: true
+                text: ""
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                color: "transparent"
+                border.width: 1
+                border.color: "#323232"
+            }
+        }
     }
 
     Row {

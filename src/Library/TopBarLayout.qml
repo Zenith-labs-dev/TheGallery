@@ -84,6 +84,13 @@ Item {
     property var trial: null
     // (the bar is so short of room that each block has no more slots than it needs)
     property bool tight: false
+    // The blocks at the right end that are one gap from the one beside them, where one of the two
+    // does not fill its slots (in the middle of them else): { key: "<" from the one at its left,
+    // ">" at its right }. Saved after the slot ("findMore:R0<"). Dragged up against a block, those
+    // of snugKeys are put so; a bit away from it they are in the middle of their slots again.
+    property var hugs: ({})
+    property var startHugs: ({})
+    property var snugKeys: []
     // blocks that had another key in an older order: { old: new }
     property var renamed: ({})
 
@@ -804,7 +811,7 @@ Item {
             root.relayout()
             if (moved) {
                 // (the other sections keep theirs)
-                root.save(root.startKey, root.spotsText, root.insideText(), true, root.arrowsText())
+                root.save(root.startKey, root.savedText(root.spots), root.insideText(), true, root.arrowsText())
             }
         }
 
@@ -836,6 +843,23 @@ Item {
 
     function textOf(spots: var) : string {
         return spots.map(spot => "%1:%2%3".arg(spot.key).arg(spot.side).arg(spot.cell)).join(",")
+    }
+
+    // ... with the hugs, as it is saved
+    function savedText(spots: var) : string {
+        return spots.map(spot => "%1:%2%3%4".arg(spot.key).arg(spot.side).arg(spot.cell)
+                                            .arg(spot.side === "R" ? root.hugs[spot.key] ?? "" : "")).join(",")
+    }
+
+    function hugsOf(text: string) : var {
+        const found = {}
+        for (const part of text.split(",")) {
+            const match = /^(.+):R\d+([<>])$/.exec(part.trim())
+            if (match !== null) {
+                found[match[1]] = match[2]
+            }
+        }
+        return found
     }
 
     // An order (of keys, with "spacer" in it) as spots: what is before the spacer from the left
@@ -876,7 +900,7 @@ Item {
     function parseSpots(text: string, times: int) : var {
         const spots = []
         for (const part of text.split(",")) {
-            const match = /^(.+):([LRC])(\d+)$/.exec(part.trim())
+            const match = /^(.+):([LRC])(\d+)[<>]?$/.exec(part.trim())
             if (match === null) {
                 continue
             }
@@ -963,6 +987,7 @@ Item {
     function load() : void {
         root.ownKey = root.own.key
         root.ownText = JSON.stringify(root.own)
+        root.hugs = root.hugsOf(root.own.slots ?? "")
         const spots = root.spotsOf(root.own)
         root.spots = root.own.key !== "" ? root.withName(spots) : spots
         const inside = /^L(\d+):R(\d+)$/.exec(root.own.inside ?? "")
@@ -1304,7 +1329,7 @@ Item {
         function spare(run) {
             const entry = run.length > 0 ? root.block(run[run.length - 1].key) : undefined
             const name = centre !== null ? root.block(centre.key).text : undefined
-            if (!name || entry === undefined || entry.shrinks || (name.shrinks !== true && !(name.besideRoom > 0))) {
+            if (!name || entry === undefined || entry.shrinks || root.hugs[entry.key] !== undefined || (name.shrinks !== true && !(name.besideRoom > 0))) {
                 return 0
             }
             return Math.max(0, Math.floor((run[run.length - 1].cells * root.pitch - root.gap - root.contentWidth(entry, wrap)) / 2))
@@ -1512,6 +1537,8 @@ Item {
         const result = {}
         const centre = root.arrowsOn ? placed[root.blocks.find(entry => entry.centres).key] : undefined
         const inner = centre !== undefined && centre.side === "C" ? root.innerNow(placed, root.arrowMeasures(centre, wrap), spread) : {}
+        const m = centre !== undefined ? root.arrowMeasures(centre, wrap) : null
+        const arrowEnd = m !== null ? Math.ceil(m.c - m.base - spread + root.arrowClear) : 0
         let last = ""
         let end = 0
         for (const key of Object.keys(placed).filter(key => placed[key].side === "L").sort((a, b) => placed[a].start - placed[b].start)) {
@@ -1528,11 +1555,79 @@ Item {
             // (one that is wider than its slots starts with them; what is after it keeps clear of it)
             // (and so does one that belongs beside another, or has an item with atStart)
             const atStart = entry.beside !== undefined || entry.items.some(item => item.atStart === true)
-            result[key] = next ? x - end - root.gap : x - Math.max(atStart ? spot.x : x, spot.x, last !== "" ? end + root.gap : 0)
+            // (between the arrow and the name: clear of that arrow)
+            const clear = inner[key] ? Math.min(x, arrowEnd) : 0
+            result[key] = next ? x - end - root.gap : x - Math.max(atStart ? spot.x : x, spot.x, clear, last !== "" ? end + root.gap : 0)
             end = x - result[key] + width
             last = key
         }
+        const at = {}
+        for (const key in root.hugs) {
+            if (placed[key]?.side === "R") {
+                result[key] = root.middleX(key, placed, wrap) - root.hugX(key, placed, wrap, inner, root.hugs, at)
+            }
+        }
         return result
+    }
+
+    // where a block starts in the middle of its slots
+    function middleX(key: string, placed: var, wrap: bool) : real {
+        return placed[key].x + Math.round((placed[key].width - root.contentWidth(root.block(key), wrap)) / 2)
+    }
+
+    // ... and where a block at the right end starts with those hugs (at: those found already)
+    function hugX(key: string, placed: var, wrap: bool, inner: var, hugs: var, at: var) : real {
+        if (at[key] !== undefined) {
+            return at[key]
+        }
+        // (two that are to be beside each other: the first one stays, the other one comes to it)
+        at[key] = root.middleX(key, placed, wrap)
+        const own = placed[key]
+        const hug = hugs[key]
+        if (hug === undefined) {
+            return at[key]
+        }
+        // (the one in the slots right beside its own, with no arrow between them)
+        const beside = Object.keys(placed).find(other => placed[other].side === "R" && inner[other] === inner[key]
+                                                         && (hug === "<" ? placed[other].start === own.start + own.cells
+                                                                         : placed[other].start + placed[other].cells === own.start))
+        const width = root.contentWidth(root.block(key), wrap)
+        if (beside !== undefined) {
+            const x = root.hugX(beside, placed, wrap, inner, hugs, at)
+            at[key] = hug === "<" ? x + root.contentWidth(root.block(beside), wrap) + root.gap : x - root.gap - width
+        } else if (!root.arrowsOn) {
+            // (a page without that one: where it is with it)
+            at[key] = hug === "<" ? own.x : own.x + own.width - width
+        }
+        return at[key]
+    }
+
+    // The dragged block, its middle (of its slots) at centre: pushed up against the one beside it
+    // it is one gap from it, else in the middle of its slots.
+    function hugDragged(centre: real) : void {
+        const key = root.dragKey
+        const own = root.placed[key]
+        const hugs = Object.assign({}, root.hugs)
+        delete hugs[key]
+        if (own !== undefined && own.side === "R" && root.snugKeys.includes(key)) {
+            const name = root.arrowsOn ? root.placed[root.blocks.find(entry => entry.centres).key] : undefined
+            const inner = name !== undefined && name.side === "C" ? root.innerNow(root.placed, root.arrowMeasures(name, root.wrapped), root.spread) : {}
+            const off = centre - own.x - own.width / 2
+            const hug = off < 0 ? "<" : ">"
+            const tried = Object.assign({}, hugs, { [key]: hug })
+            // (how far that is from the middle of its slots; from half of the way on it is there,
+            // and only goes back a little before that)
+            const way = Math.abs(root.hugX(key, root.placed, root.wrapped, inner, tried, {}) - root.middleX(key, root.placed, root.wrapped))
+            if (way >= 1 && Math.abs(off) > way / 2 - (root.hugs[key] === hug ? Math.min(way / 4, 3 * root.zoom) : 0)) {
+                hugs[key] = hug
+            }
+        }
+        if (hugs[key] !== root.hugs[key]) {
+            root.sliding = true
+            slideEnd.restart()
+            root.hugs = hugs
+            root.relayout()
+        }
     }
 
     // everything that is shown is inside the bar
@@ -1638,6 +1733,7 @@ Item {
         root.adopt()
         root.startSpots = root.spots.slice()
         root.startBounds = root.bounds
+        root.startHugs = root.hugs
         root.startSpread = root.spread
         root.grabX = grabX
         root.landing = false
@@ -1947,6 +2043,7 @@ Item {
             bounds = root.startBounds
         }
         root.preview(spots, bounds)
+        root.hugDragged(centre)
     }
 
     function end() : void {
@@ -1975,6 +2072,7 @@ Item {
         slideEnd.restart()
         root.spots = root.startOwn.spots
         root.bounds = root.startOwn.bounds
+        root.hugs = root.startHugs
         root.relayout()
         root.dragKey = ""
         root.target = null
@@ -1988,6 +2086,7 @@ Item {
         slideEnd.restart()
         root.spots = root.own.key !== "" ? root.withName(root.measured("")) : root.measured("")
         root.bounds = root.wantedBounds = root.commonBounds
+        root.hugs = {}
         root.relayout()
         root.changed(root.own.key, "", "")
     }
@@ -2096,9 +2195,10 @@ Item {
             // no room for it there: back to where it came from
             root.spots = root.startSpots
             root.bounds = root.startBounds
+            root.hugs = root.startHugs
             root.relayout()
         }
-        const moved = root.spotsText !== root.textOf(root.startSpots)
+        const moved = root.spotsText !== root.textOf(root.startSpots) || root.hugs[root.dragKey] !== root.startHugs[root.dragKey]
         // (the name is in one place for all the sections, with the arrows)
         const common = moved && root.startKey !== "" && root.block(root.dragKey).centres
         if (moved && root.arrowDistance > 0) {
@@ -2121,7 +2221,7 @@ Item {
             root.relayout()
         }
         if (moved) {
-            const saving = [root.startKey, root.spotsText, root.insideText(), common, root.arrowsText()]
+            const saving = [root.startKey, root.savedText(root.spots), root.insideText(), common, root.arrowsText()]
             if (leaving) {
                 Qt.callLater(() => root.save(...saving))
             } else {
@@ -2137,7 +2237,7 @@ Item {
             if (arrows !== root.arrowsSaved) {
                 root.arrowsMoved(arrows)
             }
-            root.commonMoved(spots)
+            root.commonMoved(spots.replace(/[<>]/g, ""))
         }
     }
 

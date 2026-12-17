@@ -385,6 +385,15 @@ Item {
         return movies
     }
 
+    // The lowest pages, where what is listed are the video files themselves: the episodes of a
+    // season (or of a show without season folders, a channel of videos), the movies of a genre
+    // or a collection; and the page of one movie. (A genre with nothing but collections in it
+    // is a page of folders.)
+    readonly property bool videoFilesShown: !eleganceOpen
+        && (detailMovie !== null
+            || (currentTitle !== null ? !seasonFoldersShown
+                                      : currentGenre !== null && currentGenre.titles.some(title => title.collection !== true)))
+
     // path of every movie in the library -> { name, category }
     readonly property var movieIndex: {
         const index = {}
@@ -2977,6 +2986,13 @@ Item {
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "perRow"; bar: topBar }
 
+                    // (the keyboard's focus as large as the button: see BarButton)
+                    readonly property int focusInset: visualFocus && !hovered && !down && !checked ? -3 : 0
+                    topInset: focusInset
+                    bottomInset: focusInset
+                    leftInset: focusInset
+                    rightInset: focusInset
+
                     // a category's grid (or a movie collection's), or a page of episodes
                     readonly property bool shows: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null && !root.categoryFoldersShown)
                     readonly property bool episodes: root.currentTitle !== null && !root.seasonFoldersShown && !root.collectionShown
@@ -3306,6 +3322,8 @@ Item {
                     icon.height: root.barIconSize
 
                     tipShown: !topBar.dragging
+                    // (the corners of BarOutline)
+                    plateRadius: 4
 
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "brush"; bar: topBar }
@@ -3436,6 +3454,16 @@ Item {
                     text: root.currentCategory ? Shop.findLabel(root.currentCategory.name, root.moviesShown) : ""
                     visible: root.getMoreShown
                     width: sectionSizes.moreWidth
+                    // (as high as its outline: what the style draws under the mouse fills all of it)
+                    implicitHeight: root.barButtonHeight
+
+                    // (the keyboard's focus as large as the button: see BarButton)
+                    readonly property int focusInset: visualFocus && !hovered && !down ? -3 : 0
+                    topInset: focusInset
+                    bottomInset: focusInset
+                    leftInset: focusInset
+                    rightInset: focusInset
+
                     onClicked: getMoreDialog.openFor(root.currentCategory.name, root.moviesShown, getMoreButton)
 
                     ToolTip.text: "Find more for this category on Blu-ray"
@@ -3514,6 +3542,13 @@ Item {
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "info"; bar: topBar }
 
+                    // (the keyboard's focus as large as the button: see BarButton)
+                    readonly property int focusInset: visualFocus && !hovered && !down ? -3 : 0
+                    topInset: focusInset
+                    bottomInset: focusInset
+                    leftInset: focusInset
+                    rightInset: focusInset
+
                     icon.name: "help-about"
                     display: AbstractButton.IconOnly
                     // ("&&" is a plain "&" on a button)
@@ -3560,7 +3595,8 @@ Item {
                     // Gallery Dark: "menu highlight"
                     Rectangle {
                         anchors.fill: parent
-                        radius: Kirigami.Units.cornerRadius
+                        // (the corners of BarOutline)
+                        radius: 4
                         color: "#282828"
                         visible: hoverMouseArea.containsMouse
                     }
@@ -3612,7 +3648,7 @@ Item {
                     ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
-                // "Donate": on every page of the library, just left of the gear
+                // "Donate": on every page of the library but the lowest ones, just left of the gear
                 BarButton {
                     id: donateButton
 
@@ -3627,6 +3663,7 @@ Item {
                     BarDragArea { key: "donate"; bar: topBar }
 
                     text: "Donate"
+                    visible: !root.videoFilesShown
                     onClicked: donateDialog.bringUp()
 
                     ToolTip.text: "Don't hate, donate!"
@@ -3648,7 +3685,8 @@ Item {
                     // Gallery Dark: "menu highlight"
                     Rectangle {
                         anchors.fill: parent
-                        radius: Kirigami.Units.cornerRadius
+                        // (the corners of BarOutline)
+                        radius: 4
                         color: "#282828"
                         visible: settingsMouseArea.containsMouse
                     }
@@ -3727,6 +3765,8 @@ Item {
                 slotHeight: root.barButtonHeight
                 // (the two sliders that were on the bar are one button now)
                 renamed: ({ showsPerRow: "perRow" })
+                // (the movies' buttons at the right, with the "More ..." button among them)
+                snugKeys: root.moviesShown ? ["findMore", "donate", "brush", "hover"] : []
                 own: root.barLayout
                 // (the one the arrows were last put in: the same place in every section)
                 common: Tuning.overrides.topBarArrows ?? root.homeBarLayout
@@ -5348,7 +5388,8 @@ Item {
     DonateDialog {
         id: donateDialog
 
-        minimiseTo: donateButton
+        // (opened from the Help menu where the button is not shown: into its own middle)
+        minimiseTo: donateButton.visible ? donateButton : null
     }
 
     Menu {

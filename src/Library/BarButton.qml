@@ -19,6 +19,13 @@ ToolButton {
     // the size of the icon: as the style draws it where 0
     property real iconSize: 0
 
+    // (what the style draws for the keyboard's focus is 3 smaller all round: as large as the button)
+    readonly property int focusInset: control.visualFocus && !control.hovered && !control.down ? -3 : 0
+    topInset: focusInset
+    bottomInset: focusInset
+    leftInset: focusInset
+    rightInset: focusInset
+
     background: StylePrivate.StyleItem {
         control: control
         elementType: "toolbutton"

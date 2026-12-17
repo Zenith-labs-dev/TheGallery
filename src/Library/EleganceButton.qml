@@ -21,6 +21,8 @@ ToolButton {
     property bool compact: false
     // (no tooltip while a button of the bar is dragged)
     property bool tipShown: true
+    // the corners of the plate behind it while it is selected
+    property real plateRadius: Kirigami.Units.cornerRadius
 
     text: "Presets"
     display: AbstractButton.IconOnly
@@ -33,7 +35,7 @@ ToolButton {
     Rectangle {
         anchors.fill: parent
         z: -1
-        radius: Kirigami.Units.cornerRadius
+        radius: root.plateRadius
         color: "#3a3a3a"
         visible: root.selected
 
