@@ -71,6 +71,32 @@ Item {
     readonly property var previousSection: sectionArrowsShown ? sectionBeside(-1) : null
     readonly property var nextSection: sectionArrowsShown ? sectionBeside(1) : null
 
+    // On the page of a genre of the movies the same arrows, in the same place, go to the genre
+    // before and after it, in the order of the folders on the movies' page (as they are on the
+    // drive). At the first and the last one the arrow with nowhere to go is dimmed, as there. Not
+    // in a collection or on a movie's page.
+    readonly property var genres: moviesShown ? currentCategory.titles.filter(title => title.genre === true) : []
+    readonly property bool genreArrowsShown: currentGenre !== null && currentTitle === null && detailMovie === null
+                                             && !eleganceOpen && genres.length > 1
+    readonly property var previousGenre: genreArrowsShown ? genreBeside(-1) : null
+    readonly property var nextGenre: genreArrowsShown ? genreBeside(1) : null
+    // the arrows are in the bar: to the sections, or to the genres
+    readonly property bool barArrowsShown: sectionArrowsShown || genreArrowsShown
+
+    function genreBeside(step: int) : var {
+        const at = root.genres.findIndex(genre => genre.path === root.currentGenrePath)
+        return at < 0 ? null : root.genres[at + step] ?? null
+    }
+
+    // (from its top, see onPageKeyChanged)
+    function openGenre(genre: var) : void {
+        if (!genre || topBar.arrowsDragged || !root.navigationAllowed()) {
+            return
+        }
+        const path = genre.path
+        pageFade.turn(() => root.currentGenrePath = path, LibrarySettings.preloadNeighbours)
+    }
+
     // (a section hidden from the home page is passed over; one that is open all the same has
     // the ones around its place in the library)
     function sectionBeside(step: int) : var {
@@ -107,8 +133,8 @@ Item {
     property bool videoPlaying: false
 
     // The pictures of the tiles on the first screenful of a section's page, as the tiles there
-    // ask for them: [{ url, width, height, crop }]
-    function firstPictures(section: var) : var {
+    // ask for them: [{ url, width, height, crop }]; genre: of the page of that genre of it
+    function firstPictures(section: var, genre = null) : var {
         const room = root.height - root.topHeight
         const found = []
         const add = (url, width, height, crop) => {
@@ -121,7 +147,7 @@ Item {
             const width = (tileWidth - Kirigami.Units.largeSpacing * 2) * Screen.devicePixelRatio
             add(url, width, width, false)
         }
-        if (root.isYouTube(section) || root.hasMovieFolders(section)) {
+        if (genre === null && (root.isYouTube(section) || root.hasMovieFolders(section))) {
             const layout = root.layoutOf(section, false)
             const width = seasonsGrid.tileWidthFor(layout.columns, layout.size)
             for (const title of section.titles.slice(0, layout.columns * Math.ceil(room / width))) {
@@ -136,19 +162,25 @@ Item {
         const posterWidth = width => Math.max(40, Math.floor((width - Tuning.values.gridSideMargin * 2
                                                               - (columns - 1) * Tuning.values.gridGapX) / columns))
         const rowHeight = width => Math.round(width * 1.5) + Tuning.values.gridTitleGap + gridNameMetrics.height + rowSpacing
-        const titles = root.sortedTitles(section)
+        const titles = root.sortedTitles(genre ?? section)
         // (the bar to scroll it, where it is longer than the page, makes the posters smaller)
         const inside = section.movies === true && root.moviePosterMargin > 0
         let width = inside ? root.moviePosterWidth(columns) : posterWidth(root.width)
         if (!inside && Math.ceil(titles.length / columns) * rowHeight(width) - rowSpacing + Kirigami.Units.largeSpacing * 2 > room) {
             width = posterWidth(root.width - categoryView.ScrollBar.vertical.width)
         }
-        for (const title of titles.slice(0, columns * Math.ceil(room / rowHeight(width)))) {
-            if (title.genre === true || title.collection === true) {
-                folder(title.icon, width)
-            } else {
-                add(root.posterOf(title), width * 2, width * 3, true)
+        // (folders beside movies: in their own rows above them)
+        const folders = section.movies === true ? titles.filter(title => isMovieFolder(title)) : []
+        if (folders.length > 0) {
+            const layout = root.layoutOf(section, false)
+            const folderWidth = seasonsGrid.tileWidthFor(layout.columns, layout.size)
+            for (const title of folders.slice(0, layout.columns * Math.ceil(room / folderWidth))) {
+                folder(title.icon, folderWidth)
             }
+        }
+        const others = folders.length > 0 ? titles.filter(title => !isMovieFolder(title)) : titles
+        for (const title of others.slice(0, columns * Math.ceil(room / rowHeight(width)))) {
+            add(root.posterOf(title), width * 2, width * 3, true)
         }
         return found
     }
@@ -163,7 +195,7 @@ Item {
         id: sectionPreload
 
         // (only while nothing else goes on: see preloadRest)
-        go: LibrarySettings.preloadNeighbours && root.visible && root.sectionArrowsShown && !root.videoPlaying
+        go: LibrarySettings.preloadNeighbours && root.visible && root.barArrowsShown && !root.videoPlaying
             && !pageFade.turning && !preloadRest.running
     }
 
@@ -177,7 +209,7 @@ Item {
                 sectionPreload.clear()
                 return
             }
-            if (!root.visible || !root.sectionArrowsShown || root.videoPlaying) {
+            if (!root.visible || !root.barArrowsShown || root.videoPlaying) {
                 return
             }
             if (pageFade.turning || pageFade.reading(root)) {
@@ -185,19 +217,24 @@ Item {
                 return
             }
             // (with the open one: its pictures are there anyway, and it is beside the next one)
-            sectionPreload.keep([root.nextSection, root.previousSection, root.currentCategory]
-                .filter((section, index, all) => section && all.findIndex(other => other && other.path === section.path) === index)
-                .map(section => ({ path: section.path, pictures: root.firstPictures(section) })))
+            // (on a genre's page the genres beside it; and what its section's page had stays, for Back)
+            const genres = [root.nextGenre, root.previousGenre, root.genreArrowsShown ? root.currentGenre : null]
+            const sections = root.genreArrowsShown ? [root.currentCategory, root.sectionBeside(1), root.sectionBeside(-1)]
+                                                   : [root.nextSection, root.previousSection, root.currentCategory]
+            sectionPreload.keep(genres.concat(sections)
+                .filter((page, index, all) => page && all.findIndex(other => other && other.path === page.path) === index)
+                .map(page => ({ path: page.path, pictures: page.genre === true ? root.firstPictures(root.currentCategory, page)
+                                                                               : root.firstPictures(page) })))
         }
     }
 
     // (what they are, or how large, may be different now; or the page is being moved)
-    readonly property var preloadFor: [LibrarySettings.preloadNeighbours, visible, sectionArrowsShown, videoPlaying, nextSection,
+    readonly property var preloadFor: [LibrarySettings.preloadNeighbours, visible, barArrowsShown, videoPlaying, nextSection, currentGenre,
                                        previousSection, currentCategoryPath, width, height, topHeight, posters.revision,
                                        presetRevision, Tuning.overrides, pageFade.turning, categoryView.contentItem.contentY,
                                        seasonFoldersView.contentItem.contentY]
     onPreloadForChanged: {
-        if (LibrarySettings.preloadNeighbours ? sectionArrowsShown : true) {
+        if (LibrarySettings.preloadNeighbours ? barArrowsShown : true) {
             preloadRest.restart()
         }
     }
@@ -323,9 +360,18 @@ Item {
     // them these are posters, and the page is a grid of posters.)
     function hasMovieFolders(category: var) : bool {
         return category.movies === true && category.titles.length > 0
-            && category.titles.every(title => title.genre === true || title.collection === true)
+            && category.titles.every(title => isMovieFolder(title))
     }
     readonly property bool movieFoldersShown: genresShown && currentTitle === null && hasMovieFolders(currentCategory)
+    // The page of a genre: the folders in it (its collections) are as large as those on the page of
+    // the genres and in the same places, the movies beside them are posters under them. (The same
+    // where there are movies loose beside the genres.)
+    readonly property var movieFolders: moviesShown && !movieFoldersShown ? gridTitles.filter(title => isMovieFolder(title)) : []
+    readonly property var gridPosters: movieFolders.length > 0 ? gridTitles.filter(title => !isMovieFolder(title)) : gridTitles
+    readonly property bool genreFoldersShown: currentTitle === null && movieFolders.length > 0
+    function isMovieFolder(title: var) : bool {
+        return title.genre === true || title.collection === true
+    }
     // the folders of a category are on the page for folders
     readonly property bool categoryFoldersShown: youTubeShown || movieFoldersShown
     // a page of folders is open: the season folders of a show, or those of a category
@@ -1224,7 +1270,9 @@ Item {
     // before. A show that was never set: 5 in a row.
     readonly property var seasonLayout: {
         // (the page of a category's folders has one too)
-        return root.layoutOf(root.currentTitle ?? (root.categoryFoldersShown ? root.currentCategory : null), root.liveActionShown)
+        // (the movies have one for the folders on all of their pages)
+        return root.layoutOf(root.moviesShown ? root.currentCategory
+                             : root.currentTitle ?? (root.categoryFoldersShown ? root.currentCategory : null), root.liveActionShown)
     }
     function layoutOf(title: var, liveAction: bool) : var {
         if (!title || root.presetRevision < 0) {
@@ -1882,7 +1930,7 @@ Item {
                     // just so much smaller that it fits, on one line (fit: 1, its full size; set by
                     // topBar). Not the names the styles are called by ("Live Action"): they are short.
                     // (On a section's own page any name: the arrows beside it stay where they are.)
-                    readonly property bool shrinks: root.sectionArrowsShown || (sectionFont !== null && styleKey !== "library" && sectionKey !== styleKey)
+                    readonly property bool shrinks: root.barArrowsShown || (sectionFont !== null && styleKey !== "library" && sectionKey !== styleKey)
                     property real fit: 1
                     readonly property real nameSize: root.barTitleSize * (shrinks ? fit : 1)
                     // (how wide it is in its full size)
@@ -1968,19 +2016,19 @@ Item {
                         anchors.rightMargin: barTitle.besideFree
                     }
 
-                    // ---- the arrows to the section before and after this one ----
+                    // ---- the arrows to the section (or the genre) before and after this one ----
                     // They are part of the name for the bar: as much room is kept for them at
                     // either side (see TopBarLayout; the same on every section), so it stays in the middle and
                     // nothing comes over them, and they are moved along the bar with it.
                     // (the gap from the letters to an arrow, in pixels: 14 to 16 with a taller bar)
                     readonly property int arrowGap: Math.round(14 + (root.barZoom - 1) * 4 / 3)
-                    readonly property int besideRoom: root.sectionArrowsShown ? 2 * (arrowGap + root.sectionArrowSize) : 0
-                    readonly property int besideHeight: root.sectionArrowsShown ? root.sectionArrowSize : 0
+                    readonly property int besideRoom: root.barArrowsShown ? 2 * (arrowGap + root.sectionArrowSize) : 0
+                    readonly property int besideHeight: root.barArrowsShown ? root.sectionArrowSize : 0
                     onBesideRoomChanged: topBar.later()
                     onLettersHalfChanged: topBar.later()
                     // (how much of its block is free at either side: the arrows are in the same place
                     // for every name, and may have been dragged out)
-                    readonly property real besideFree: !root.sectionArrowsShown ? 0
+                    readonly property real besideFree: !root.barArrowsShown ? 0
                         : Math.max(0, (width - oneLineWidth - (topBar.spread > 0 ? 0 : besideRoom)) / 2)
                     // (over the buttons while they are dragged across them)
                     z: topBar.arrowsDragged || topBar.arrowsGliding ? 1 : 0
@@ -2004,9 +2052,10 @@ Item {
 
                         required property var section
 
-                        visible: root.sectionArrowsShown
+                        visible: root.barArrowsShown
                         target: section ? { name: (pointsLeft ? "Previous: %1" : "Next: %1").arg(section.name) } : null
-                        endText: pointsLeft ? "First section" : "Last section"
+                        endText: root.genreArrowsShown ? (pointsLeft ? "First genre" : "Last genre")
+                                                       : (pointsLeft ? "First section" : "Last section")
                         width: root.sectionArrowSize
                         height: width
                         x: Math.round(pointsLeft ? barTitle.width / 2 - topBar.arrowBase - width - topBar.shownSpread
@@ -2031,18 +2080,18 @@ Item {
                             key: sectionArrow.pointsLeft ? "left" : "right"
                             bar: topBar.arrowBar
                             isButton: false
-                            onActivated: root.openSection(sectionArrow.section)
+                            onActivated: root.genreArrowsShown ? root.openGenre(sectionArrow.section) : root.openSection(sectionArrow.section)
                         }
                     }
 
                     SectionArrow {
                         pointsLeft: true
-                        section: root.previousSection
+                        section: root.genreArrowsShown ? root.previousGenre : root.previousSection
                     }
 
                     SectionArrow {
                         pointsLeft: false
-                        section: root.nextSection
+                        section: root.genreArrowsShown ? root.nextGenre : root.nextSection
                     }
 
                     FontMetrics {
@@ -2994,9 +3043,10 @@ Item {
                     rightInset: focusInset
 
                     // a category's grid (or a movie collection's), or a page of episodes
-                    readonly property bool shows: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null && !root.categoryFoldersShown)
+                    readonly property bool shows: !folders && (root.collectionShown || (root.currentTitle === null && root.currentCategory !== null))
                     readonly property bool episodes: root.currentTitle !== null && !root.seasonFoldersShown && !root.collectionShown
-                    readonly property bool folders: root.folderPageShown
+                    // (a genre with nothing but folders in it has no posters to set)
+                    readonly property bool folders: root.folderPageShown || (root.genreFoldersShown && root.gridPosters.length === 0)
                     readonly property string name: folders ? "Folder size"
                                                            : episodes ? "Episodes per row" : (root.moviesShown ? "Movies per row" : "Shows per row")
 
@@ -3290,7 +3340,7 @@ Item {
 
                     value: root.seasonLayout.columns
                     onChosen: count => root.setSeasonLayout("columns", count)
-                    visible: root.movieFoldersShown
+                    visible: root.movieFoldersShown || root.genreFoldersShown
                 }
 
                 // The look of the season folders: two joined boxes, Plain and Labelled ("SE 01").
@@ -3757,7 +3807,8 @@ Item {
                     { key: "info", items: [moviesInButton] },
                     { key: "switcher", items: [librarySwitcher] },
                     { key: "hover", items: [hoverButton] },
-                    { key: "donate", items: [donateButton] },
+                    // (not there on a genre's page, but its place is: all is where it is on the movies' page)
+                    { key: "donate", items: [donateButton], kept: root.genreArrowsShown },
                     { key: "gear", items: [settingsButton] },
                 ]
                 cell: (root.barSmallWidth - root.barGap) / 2
@@ -4024,7 +4075,8 @@ Item {
             }
         }
 
-        // category grid: the shows of one category, alphabetically
+        // category grid: the shows of one category, alphabetically; or the movies of a genre, with
+        // its folders above them
         ScrollView {
             id: categoryView
 
@@ -4033,114 +4085,162 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            Grid {
-                id: showsGrid
-
-                // (movies: between the curtains)
-                readonly property bool inside: root.moviesShown && root.moviePosterMargin > 0
-                readonly property real sideMargin: inside ? root.moviePosterSide(columns) : Tuning.values.gridSideMargin
-                // room for the posters between the side margins
-                readonly property real innerWidth: categoryView.availableWidth - Tuning.values.gridSideMargin * 2
-                // "Shows per row" chosen: the posters scale to fill the width; else they keep
-                // their size and as many as fit go in a row
-                readonly property int posterWidth: inside ? root.moviePosterWidth(columns) : Tuning.showsPerRow > 0
-                    ? Math.max(40, Math.floor((innerWidth - (Tuning.showsPerRow - 1) * columnSpacing) / Tuning.showsPerRow))
-                    : Kirigami.Units.gridUnit * 9
-
+            Item {
                 width: categoryView.availableWidth
-                topPadding: Kirigami.Units.largeSpacing
-                bottomPadding: Kirigami.Units.largeSpacing
-                leftPadding: sideMargin
-                rightPadding: sideMargin
-                columnSpacing: Tuning.values.gridGapX
-                rowSpacing: Tuning.rowGap(Tuning.showsRowSpacing, Tuning.values.gridGapY)
-                columns: Tuning.showsPerRow > 0
-                         ? Tuning.showsPerRow
-                         : Math.max(1, Math.floor((innerWidth + columnSpacing) / (posterWidth + columnSpacing)))
+                implicitHeight: showsGrid.y + showsGrid.height
 
-                Repeater {
-                    model: root.categoryFoldersShown ? [] : root.gridTitles
+                // The folders among the movies of a genre: above the posters, laid out as those on the
+                // page of the genres (see seasonsGrid), with the same number in a row.
+                Item {
+                    id: folderRows
 
-                    // a show or a movie as its poster; a genre or a collection of movies as a folder
-                    Item {
-                        id: tile
-
-                        required property var modelData
-                        required property int index
-
-                        readonly property bool collection: modelData.collection === true || modelData.genre === true
-                        // numbered in the (alphabetical) order of the grid: "1. Assassination Classroom";
-                        // the genre folders are not
-                        readonly property string numberedName: root.genresShown ? modelData.name : "%1. %2".arg(index + 1).arg(modelData.name)
-                        readonly property int movieCount: modelData.genre ? modelData.movieCount : (modelData.collection ? modelData.movies.length : 0)
-
-                        // (the light behind a tile is also behind the ones next to it)
-                        z: posterTile.z
-                        // up to the names of the row above, or to the top of the page
-                        readonly property real roomAbove: y > showsGrid.topPadding ? showsGrid.rowSpacing : showsGrid.topPadding
-
-                        width: showsGrid.posterWidth
-                        // a folder stands on the same line as the posters next to it
-                        height: collection
-                                ? Math.max(folder.height, Math.round(width * 1.5) + folder.height - width)
-                                : posterTile.height
-
-                        PosterTile {
-                            id: posterTile
-                            hoverOutline: root.hoverOutline
-
-                            visible: !tile.collection
-                            // a movie shows how far it was watched
-                            progressPath: root.moviesShown && !tile.collection ? tile.modelData.path : ""
-                            // the playing movie, or the show that what is playing belongs to
-                            playing: (progressPath !== "" && progressPath === root.litPath)
-                                     || (!tile.collection && root.nowPlayingLit[tile.modelData.path] === true)
-                            posterWidth: showsGrid.posterWidth
-                            roomAbove: tile.roomAbove
-                            name: tile.numberedName
-                            // a chosen or downloaded poster, else an image found in the title's folder
-                            poster: {
-                                posters.revision
-                                return tile.collection ? "" : root.posterOf(tile.modelData)
+                    readonly property var folders: root.categoryFoldersShown ? [] : root.movieFolders
+                    readonly property int rows: Math.ceil(folders.length / root.loneSpotColumns)
+                    readonly property real stepY: seasonsGrid.stepFor(seasonsGrid.clearTopOf(folders, folder => folder.icon))
+                    readonly property real gap: stepY - seasonsGrid.tileHeight
+                    // a name on two lines, as there: its whole row has room for the second one, and the
+                    // rows under it move down by what the gap does not take of it
+                    property int wrapRevision: 0
+                    readonly property var wrappedRows: {
+                        wrapRevision
+                        const found = []
+                        for (let i = 0; i < folderTiles.count; i++) {
+                            if (folderTiles.itemAt(i)?.nameWraps) {
+                                found[Math.floor(i / root.loneSpotColumns)] = true
                             }
-                            onActivated: root.openTitle(tile.modelData)
+                        }
+                        return found
+                    }
+                    readonly property real secondLine: nameMetrics.lineSpacing
+                    readonly property real wrapShift: Math.max(0, Math.min(secondLine, secondLine - gap))
+                    function rowY(row: int) : real {
+                        return seasonsGrid.firstY + row * stepY + wrappedRows.slice(0, row).filter(wrapped => wrapped).length * wrapShift
+                    }
+
+                    width: parent.width
+                    // (to the posters as far as from row to row; whole pixels, so that these stay sharp)
+                    height: rows === 0 ? 0 : Math.round(rowY(rows - 1) + seasonsGrid.tileHeight + (wrappedRows[rows - 1] === true ? secondLine : 0)
+                                                        + Math.max(0, gap - showsGrid.topPadding))
+
+                    Repeater {
+                        id: folderTiles
+
+                        model: folderRows.folders
+
+                        SeasonTile {
+                            id: collectionTile
+
+                            required property var modelData
+                            required property int index
+
+                            readonly property int row: Math.floor(index / root.loneSpotColumns)
+                            readonly property int movieCount: modelData.movieCount ?? modelData.movies?.length ?? 0
+
+                            hoverOutline: root.hoverOutline
+                            playing: root.nowPlayingLit[modelData.path] === true
+                            x: seasonsGrid.spotX(index)
+                            y: folderRows.rowY(row)
+                            tileWidth: seasonsGrid.tileWidth
+                            textWidth: Math.max(seasonsGrid.tileWidth, seasonsGrid.stepX - Kirigami.Units.largeSpacing)
+                            twoNameLines: folderRows.wrappedRows[row] === true
+                            onNameWrapsChanged: folderRows.wrapRevision += 1
+                            roomAbove: row === 0 ? seasonsGrid.firstY
+                                                 : folderRows.gap - (folderRows.wrappedRows[row - 1] === true ? folderRows.secondLine - folderRows.wrapShift : 0)
+                            name: root.genresShown ? modelData.name : "%1. %2".arg(index + 1).arg(modelData.name)
+                            icon: modelData.icon ?? ""
+                            episodeCount: movieCount
+                            countText: movieCount === 1 ? "1 movie" : "%1 movies".arg(movieCount)
+                            onActivated: root.openTitle(collectionTile.modelData)
                             onContextMenuRequested: {
                                 tileMenu.item = {
-                                    path: tile.modelData.path,
-                                    name: tile.modelData.name,
-                                    firstVideo: tile.modelData.firstVideo,
-                                    category: root.currentCategory.hint ?? root.currentCategory.name,
-                                    poster: true,
-                                    kind: root.moviesShown ? "Movie" : "Show",
+                                    path: collectionTile.modelData.path,
+                                    name: collectionTile.modelData.name,
+                                    poster: false,
+                                    kind: collectionTile.modelData.genre ? "Genre folder" : "Movie collection",
                                     where: root.whereText(),
                                 }
                                 tileMenu.popup()
                             }
                         }
+                    }
+                }
 
-                        // a collection of movies: a folder (with the icon given to it in the
-                        // file manager, if any) that opens to its movies
-                        Loader {
-                            id: folder
+                Grid {
+                    id: showsGrid
 
-                            anchors.bottom: parent.bottom
-                            active: tile.collection
-                            sourceComponent: SeasonTile {
+                    y: folderRows.height
+
+                    // (movies: between the curtains)
+                    readonly property bool inside: root.moviesShown && root.moviePosterMargin > 0
+                    readonly property real sideMargin: inside ? root.moviePosterSide(columns) : Tuning.values.gridSideMargin
+                    // room for the posters between the side margins
+                    readonly property real innerWidth: categoryView.availableWidth - Tuning.values.gridSideMargin * 2
+                    // "Shows per row" chosen: the posters scale to fill the width; else they keep
+                    // their size and as many as fit go in a row
+                    readonly property int posterWidth: inside ? root.moviePosterWidth(columns) : Tuning.showsPerRow > 0
+                        ? Math.max(40, Math.floor((innerWidth - (Tuning.showsPerRow - 1) * columnSpacing) / Tuning.showsPerRow))
+                        : Kirigami.Units.gridUnit * 9
+
+                    width: categoryView.availableWidth
+                    topPadding: Kirigami.Units.largeSpacing
+                    bottomPadding: Kirigami.Units.largeSpacing
+                    leftPadding: sideMargin
+                    rightPadding: sideMargin
+                    columnSpacing: Tuning.values.gridGapX
+                    rowSpacing: Tuning.rowGap(Tuning.showsRowSpacing, Tuning.values.gridGapY)
+                    columns: Tuning.showsPerRow > 0
+                             ? Tuning.showsPerRow
+                             : Math.max(1, Math.floor((innerWidth + columnSpacing) / (posterWidth + columnSpacing)))
+
+                    Repeater {
+                        model: root.categoryFoldersShown ? [] : root.gridPosters
+
+                        // a show or a movie as its poster
+                        Item {
+                            id: tile
+
+                            required property var modelData
+                            required property int index
+
+                            // numbered in the (alphabetical) order of the grid: "1. Assassination Classroom"
+                            // (the folders above them are numbered first); those beside the genres are not
+                            readonly property string numberedName: root.genresShown ? modelData.name
+                                                                   : "%1. %2".arg(root.movieFolders.length + index + 1).arg(modelData.name)
+
+                            // (the light behind a tile is also behind the ones next to it)
+                            z: posterTile.z
+                            // up to the names of the row above, or to the top of the page
+                            readonly property real roomAbove: y > showsGrid.topPadding ? showsGrid.rowSpacing : showsGrid.topPadding
+
+                            width: showsGrid.posterWidth
+                            height: posterTile.height
+
+                            PosterTile {
+                                id: posterTile
                                 hoverOutline: root.hoverOutline
-                                playing: root.nowPlayingLit[tile.modelData.path] === true
-                                tileWidth: showsGrid.posterWidth
+
+                                // a movie shows how far it was watched
+                                progressPath: root.moviesShown ? tile.modelData.path : ""
+                                // the playing movie, or the show that what is playing belongs to
+                                playing: (progressPath !== "" && progressPath === root.litPath)
+                                         || root.nowPlayingLit[tile.modelData.path] === true
+                                posterWidth: showsGrid.posterWidth
                                 roomAbove: tile.roomAbove
                                 name: tile.numberedName
-                                icon: tile.modelData.icon ?? ""
-                                episodeCount: tile.movieCount
-                                countText: tile.movieCount === 1 ? "1 movie" : "%1 movies".arg(tile.movieCount)
+                                // a chosen or downloaded poster, else an image found in the title's folder
+                                poster: {
+                                    posters.revision
+                                    return root.posterOf(tile.modelData)
+                                }
                                 onActivated: root.openTitle(tile.modelData)
                                 onContextMenuRequested: {
                                     tileMenu.item = {
                                         path: tile.modelData.path,
                                         name: tile.modelData.name,
-                                        poster: false,
-                                        kind: tile.modelData.genre ? "Genre folder" : "Movie collection",
+                                        firstVideo: tile.modelData.firstVideo,
+                                        category: root.currentCategory.hint ?? root.currentCategory.name,
+                                        poster: true,
+                                        kind: root.moviesShown ? "Movie" : "Show",
                                         where: root.whereText(),
                                     }
                                     tileMenu.popup()
@@ -4358,17 +4458,23 @@ Item {
                 // tile: the tightest row spacing takes that away too. None where a season
                 // has no picture of its own (a folder is drawn for it).
                 readonly property real clearTop: {
-                    if (root.seasonLayout.rows > Tuning.rowSpacingTightest || seasons.length === 0) {
+                    return clearTopOf(seasons, folder => pictureOf(folder).icon)
+                }
+                function clearTopOf(folders: var, iconOf: var) : real {
+                    if (root.seasonLayout.rows > Tuning.rowSpacingTightest || folders.length === 0) {
                         return 0
                     }
                     let least = 1
-                    for (const season of seasons) {
-                        const icon = pictureOf(season).icon
+                    for (const folder of folders) {
+                        const icon = iconOf(folder)
                         least = Math.min(least, icon ? PresetStore.clearTopOf(icon) : 0)
                     }
                     return least * Math.max(0, tileWidth - Kirigami.Units.largeSpacing * 2)
                 }
-                readonly property real stepY: tileHeight + Tuning.rowGap(root.seasonLayout.rows, usualStepY - tileHeight, Kirigami.Units.largeSpacing, clearTop)
+                function stepFor(clearTop: real) : real {
+                    return tileHeight + Tuning.rowGap(root.seasonLayout.rows, usualStepY - tileHeight, Kirigami.Units.largeSpacing, clearTop)
+                }
+                readonly property real stepY: stepFor(clearTop)
                 function spotX(spot: int) : real {
                     return firstX + (spot % root.loneSpotColumns) * stepX
                 }

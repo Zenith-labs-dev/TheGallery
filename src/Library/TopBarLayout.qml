@@ -1037,7 +1037,7 @@ Item {
     // the items of a block that are shown and have a width, and how wide they are side by side
     // (wrap: its text on two lines, where it can be)
     function shownItems(entry: var, wrap: bool) : var {
-        return entry.items.filter(item => item.visible && root.naturalWidth(entry, item, wrap) > 0)
+        return entry.items.filter(item => (item.visible || entry.kept === true) && root.naturalWidth(entry, item, wrap) > 0)
     }
 
     function naturalWidth(entry: var, item: Item, wrap: bool) : real {
@@ -1473,8 +1473,14 @@ Item {
         if (root.arrowsOn) {
             // (between the arrows, which stay where they are)
             const name = root.nameItem
-            const half = root.pages.find(page => page.key === root.page)?.half ?? name.lettersHalf / (name.fit ?? 1)
-            const room = root.arrowBase - name.arrowGap
+            const own = root.pages.find(page => page.key === root.page)
+            const half = own?.half ?? name.lettersHalf / (name.fit ?? 1)
+            let room = root.arrowBase - name.arrowGap
+            if (own === undefined && !root.spots.some(spot => spot.side !== "C" && spot.cell >= root.bounds[spot.side]
+                                                              && root.block(spot.key) !== undefined && root.contentWidth(root.block(spot.key), false) > 0)) {
+                // (a name that is none of those pages': with no button inside of the arrows, up to where they are)
+                room = Math.max(room, Math.min(room + (root.arrowsDragged ? root.liveSpread : root.sharedSpread), root.nameSpan / 2))
+            }
             return half <= room ? 1 : Math.max(0.05, Math.floor(200 * room / half - 1) / 200)
         }
         const entry = root.blocks.find(block => block.text && block.text.visible && block.text.shrinks === true)
