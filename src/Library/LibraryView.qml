@@ -3658,6 +3658,9 @@ Item {
                     iconSize: root.barWideIconSize
                     implicitWidth: display === AbstractButton.IconOnly ? root.barSmallWidth : root.barWideWidth
                     implicitHeight: root.barButtonHeight
+                    // (a little less room beside its word where the movies' buttons need it: see gives of topBar)
+                    readonly property real naturalWidth: implicitWidth
+                    width: naturalWidth - topBar.given
 
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "donate"; bar: topBar }
@@ -3767,6 +3770,8 @@ Item {
                 renamed: ({ showsPerRow: "perRow" })
                 // (the movies' buttons at the right, with the "More ..." button among them)
                 snugKeys: root.moviesShown ? ["findMore", "donate", "brush", "hover"] : []
+                // (as much room beside its word as "More movies" has, at the least)
+                gives: root.moviesShown ? ({ key: "donate", most: Math.round(root.barSmallWidth * 0.4) }) : null
                 own: root.barLayout
                 // (the one the arrows were last put in: the same place in every section)
                 common: Tuning.overrides.topBarArrows ?? root.homeBarLayout

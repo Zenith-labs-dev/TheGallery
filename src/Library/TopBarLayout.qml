@@ -91,6 +91,11 @@ Item {
     property var hugs: ({})
     property var startHugs: ({})
     property var snugKeys: []
+    // Where those at the right end have no room outside of the arrow in whole slots, they are one
+    // gap apart from the edge on, by their own widths (see packedRight). What they still lack then
+    // gives takes from one of them: { key, most: so many pixels } (given: how much it is now).
+    property var gives: null
+    property real given: 0
     // blocks that had another key in an older order: { old: new }
     property var renamed: ({})
 
@@ -739,6 +744,13 @@ Item {
                               width: root.contentWidth(root.block(key), root.wrapped), free: passed[key] })
             }
             root.arrowPassed = passed
+            if (Math.abs(spread - root.startSpread) < root.pitch && blocks.every(run => !run.free)
+                && Object.keys(root.startPlaced).some(key => root.startPlaced[key].packed === true)) {
+                // (closer to each other than whole slots, up to the arrow: a small move is none)
+                root.liveSpread = root.startSpread
+                root.preview(root.startSpots, root.startBounds)
+                return
+            }
             blocks.sort((a, b) => a.start - b.start)
             let inner = {}
             let found = null
@@ -1030,7 +1042,8 @@ Item {
 
     function naturalWidth(entry: var, item: Item, wrap: bool) : real {
         if (item !== entry.text) {
-            return item.width
+            // (one that can be made narrower: as wide as it is else)
+            return item.naturalWidth ?? item.width
         }
         if (item.twoLines === undefined) {
             return item.implicitWidth
@@ -1148,6 +1161,25 @@ Item {
         return { placed: placed, fits: x - root.gap <= root.row.width, spread: anchor.spread, around: true }
     }
 
+    // The blocks at the right end (keys: from the edge on) one gap apart by their own widths, as far
+    // as reach from the edge: { key: { x, width } }, or null where that is not room enough.
+    function packedRight(keys: var, reach: real, wrap: bool) : var {
+        const widths = keys.map(key => root.contentWidth(root.block(key), wrap))
+        const lack = Math.max(0, Math.ceil(widths.reduce((total, width) => total + width + root.gap, -root.gap) - reach))
+        const giver = root.gives !== null ? keys.indexOf(root.gives.key) : -1
+        if (lack > (giver < 0 ? 0 : root.gives.most)) {
+            return null
+        }
+        const found = {}
+        let end = root.row.width
+        keys.forEach((key, index) => {
+            const width = widths[index] - (index === giver ? lack : 0)
+            found[key] = { x: end - width, width: width }
+            end -= width + root.gap
+        })
+        return found
+    }
+
     // (tight: each with no more slots than it needs, not in whole small-button widths)
     function placedWith(steady: bool, full: bool, wrap: bool, tight: bool) : var {
         const anchor = root.anchor
@@ -1171,7 +1203,11 @@ Item {
         }
         // (at the same slot in their order: sort does not keep that by itself)
         const inOrder = (a, b) => a.cell - b.cell || a.index - b.index
+        let packed = {}
         const fit = (side, blocks) => {
+            if (side === "R") {
+                packed = {}
+            }
             // (each right after the one before it where that is longer, so that an arrow can be
             // between any two of them)
             const sorted = blocks.slice().sort(inOrder)
@@ -1194,6 +1230,26 @@ Item {
                     const starts = root.arrangedAt(anchor.spread, root.arrowSides(runs, { L: bound, R: bound }, wrap), m, true)
                     if (starts !== null) {
                         return starts
+                    }
+                }
+                if (off === 0 && side === "R" && anchor.side === "C" && root.snugKeys.length > 0) {
+                    // (no room for them in whole slots: closer, before one has to go across the arrow;
+                    // what is shown only for a while does that first)
+                    const reach = root.row.width - m.c - m.base - anchor.spread - m.size - root.arrowClear
+                    const passing = run => root.block(run.key).passing === true
+                    for (const all of list.some(passing) && anchor.spread > 0 ? [true, false] : [true]) {
+                        const outer = list.filter((run, index) => index < own && (all || !passing(run)))
+                        const found = root.packedRight(outer.map(run => run.key), reach, wrap)
+                        if (found === null) {
+                            continue
+                        }
+                        const runs = { L: [], R: list.filter(run => !outer.includes(run)) }
+                        const starts = root.arrangedAt(anchor.spread, root.arrowSides(runs, { L: 0, R: 0 }, wrap), m, true)
+                        if (starts !== null) {
+                            outer.forEach(run => starts[run.key] = run.cell)
+                            packed = found
+                            return starts
+                        }
                     }
                 }
             }
@@ -1246,6 +1302,9 @@ Item {
             for (const run of lists[side]) {
                 placed[run.key] = { side: side, start: starts[run.key], cells: run.cells, x: root.slotX(side, starts[run.key], run.cells),
                                     width: run.cells * root.pitch - root.gap }
+                if (side === "R" && packed[run.key] !== undefined) {
+                    Object.assign(placed[run.key], packed[run.key], { packed: true })
+                }
             }
         }
         placed[root.blocks.find(entry => entry.centres).key] = { side: anchor.side, start: anchor.start, cells: anchor.cells, x: anchor.x, width: anchor.width }
@@ -1508,6 +1567,8 @@ Item {
         root.setSpread(placed[nameKey] === undefined ? 0
                        : result.spread ?? Math.min(root.wantedSpread(), root.freeSpread(placed, placed[nameKey], wrap)))
         root.closer = root.closeUp(placed, wrap, root.spread)
+        const giver = placed[root.gives?.key ?? ""]
+        root.given = giver?.packed === true ? root.contentWidth(root.block(root.gives.key), wrap) - giver.width : 0
         for (const key in placed) {
             const entry = root.block(key)
             const spot = placed[key]
@@ -1515,7 +1576,8 @@ Item {
                 entry.text.width = spot.width
             }
             const items = root.shownItems(entry, wrap)
-            let x = spot.x + Math.round((spot.width - root.contentWidth(entry, wrap)) / 2) - (root.closer[key] ?? 0)
+            let x = spot.packed === true ? spot.x
+                  : spot.x + Math.round((spot.width - root.contentWidth(entry, wrap)) / 2) - (root.closer[key] ?? 0)
             for (const item of entry.items) {
                 item.y = Math.round((root.row.height - item.height) / 2)
                 if (items.includes(item)) {
@@ -1563,7 +1625,7 @@ Item {
         }
         const at = {}
         for (const key in root.hugs) {
-            if (placed[key]?.side === "R") {
+            if (placed[key]?.side === "R" && placed[key].packed !== true) {
                 result[key] = root.middleX(key, placed, wrap) - root.hugX(key, placed, wrap, inner, root.hugs, at)
             }
         }
@@ -1607,9 +1669,19 @@ Item {
     function hugDragged(centre: real) : void {
         const key = root.dragKey
         const own = root.placed[key]
-        const hugs = Object.assign({}, root.hugs)
+        const hugs = Object.assign({}, root.startHugs)
         delete hugs[key]
-        if (own !== undefined && own.side === "R" && root.snugKeys.includes(key)) {
+        if (own?.packed === true) {
+            // (they are all beside each other: so too where the bar has more room)
+            const keys = Object.keys(root.placed).filter(other => root.placed[other].packed === true && root.snugKeys.includes(other))
+                               .sort((a, b) => root.placed[a].start - root.placed[b].start)
+            keys.forEach((other, index) => {
+                delete hugs[other]
+                if (index > 0) {
+                    hugs[other] = ">"
+                }
+            })
+        } else if (own !== undefined && own.side === "R" && root.snugKeys.includes(key)) {
             const name = root.arrowsOn ? root.placed[root.blocks.find(entry => entry.centres).key] : undefined
             const inner = name !== undefined && name.side === "C" ? root.innerNow(root.placed, root.arrowMeasures(name, root.wrapped), root.spread) : {}
             const off = centre - own.x - own.width / 2
@@ -1622,7 +1694,7 @@ Item {
                 hugs[key] = hug
             }
         }
-        if (hugs[key] !== root.hugs[key]) {
+        if (root.snugKeys.some(other => hugs[other] !== root.hugs[other])) {
             root.sliding = true
             slideEnd.restart()
             root.hugs = hugs
@@ -1823,8 +1895,24 @@ Item {
                 high = Math.min(high, other.start)
             }
         }
+        // (no room for it in whole slots outside of the arrow: all of them closer there, see packedRight)
+        const closer = () => {
+            if (zones === null || side !== "R" || root.aimInner || !root.snugKeys.includes(root.dragKey)) {
+                return null
+            }
+            const sorted = others.filter(other => !root.block(other.key).passing).sort((a, b) => a.start - b.start)
+            const runs = sorted.filter(other => other.before).concat([{ key: root.dragKey, cells: cells }], sorted.filter(other => !other.before))
+            const m = zones.m
+            const found = root.packedRight(runs.map(run => run.key), width - m.c - m.base - root.startSpread - m.size - root.arrowClear, root.wrapped)
+            if (found === null) {
+                return null
+            }
+            const starts = {}
+            runs.reduce((next, run) => (starts[run.key] = next) + run.cells, 0)
+            return Object.assign(root.spotsWith(side, starts), { x: found[root.dragKey].x, width: found[root.dragKey].width })
+        }
         if (low + goneBefore + cells + goneAfter > high) {
-            return null
+            return closer()
         }
         const starts = {}
         const origin = placed[root.dragKey]
@@ -1840,7 +1928,7 @@ Item {
                 }
             }
             if (low + cells > high) {
-                return null
+                return closer()
             }
             start = Math.max(low, Math.min(start, high - cells))
         } else {
@@ -1857,9 +1945,16 @@ Item {
                 limit = starts[other.key] + other.cells
             }
         }
-        // (the blocks shown here at the slots they are in now; those not shown on this page
-        // keep theirs, among them by their slot)
         starts[root.dragKey] = start
+        return root.spotsWith(side, starts)
+    }
+
+    // The spots with the dragged block and those of its side at these slots (the blocks shown here
+    // and not in starts at the ones they are in now; those not shown on this page keep theirs,
+    // among them by their slot): { spots, start: the dragged block's }
+    function spotsWith(side: string, starts: var) : var {
+        const placed = root.startPlaced
+        const start = starts[root.dragKey]
         const spots = root.startSpots.filter(spot => spot.key !== root.dragKey)
                                       .map(spot => ({ key: spot.key, side: spot.side,
                                                       cell: spot.side === side && placed[spot.key] !== undefined
@@ -2020,7 +2115,7 @@ Item {
         }
         let target = null
         if (spots !== null) {
-            target = { side: side, cell: start, x: root.slotX(side, start, own.cells), width: own.width }
+            target = { side: side, cell: start, x: room.x ?? root.slotX(side, start, own.cells), width: room.width ?? own.width }
         } else {
             // (no room on that side: the empty slot nearest to it, as before)
             for (const slot of root.emptySlots(own.cells, root.startPlaced)) {
@@ -2206,6 +2301,7 @@ Item {
         } else if (!moved) {
             root.spots = root.startOwn.spots
             root.bounds = root.startOwn.bounds
+            root.hugs = root.startHugs
         }
         if (common) {
             root.commonSpots = root.spots
