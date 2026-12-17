@@ -27,8 +27,17 @@ Item {
 
     // the change that waits for the picture of the old page
     property var pending: null
+    // the picture of the old page (seen only while a page is being turned), and the one of
+    // another size that a fade was cut short with (it stays up until the new one is taken)
+    property ShaderEffectSource picture: null
+    property ShaderEffectSource lastPicture: null
+    // a page is being turned
+    readonly property bool turning: pending !== null || (picture !== null && picture.visible)
+    // (its pictures may be there already: then the fade starts as soon as it is drawn)
+    property bool quick: false
 
-    function turn(change: var) : void {
+    function turn(change: var, quick = false) : void {
+        root.quick = quick
         if (!root.on || !root.page.visible || root.width <= 0 || root.height <= 0) {
             root.finish()
             change()
@@ -45,13 +54,26 @@ Item {
         fade.stop()
         settle.stop()
         root.pending = change
-        if (!picture.visible) {
-            // (not to be seen yet, but drawn: something hidden takes no picture)
-            picture.opacity = 0.004
-            picture.sourceItem = root.page
-            picture.visible = true
+        // A picture keeps its size, and after the window was resized there is a new one. The page
+        // has the picture in it, and when Qt takes such a picture again in another size it frees
+        // the old one while the frame that is being drawn still uses it.
+        const wide = Math.round(Math.ceil(root.page.width) * Screen.devicePixelRatio)
+        const high = Math.round(Math.ceil(root.page.height) * Screen.devicePixelRatio)
+        if (root.picture === null || root.picture.textureSize.width !== wide || root.picture.textureSize.height !== high) {
+            if (root.picture !== null && root.picture.visible) {
+                root.lastPicture = root.picture
+            } else {
+                root.drop(root.picture)
+            }
+            root.picture = pictureOfPage.createObject(root, { textureSize: Qt.size(wide, high) })
         }
-        picture.scheduleUpdate()
+        if (!root.picture.visible) {
+            // (not to be seen yet, but drawn: something hidden takes no picture)
+            root.picture.opacity = 0.004
+            root.picture.sourceItem = root.page
+            root.picture.visible = true
+        }
+        root.picture.scheduleUpdate()
         noPicture.restart()
     }
 
@@ -60,12 +82,24 @@ Item {
         fade.stop()
         settle.stop()
         noPicture.stop()
-        picture.visible = false
-        picture.sourceItem = null
+        root.drop(root.lastPicture)
+        root.lastPicture = null
+        if (root.picture !== null) {
+            root.picture.visible = false
+            root.picture.sourceItem = null
+        }
         if (root.pending !== null) {
             const change = root.pending
             root.pending = null
             change()
+        }
+    }
+
+    function drop(old: ShaderEffectSource) : void {
+        if (old !== null) {
+            old.visible = false
+            old.sourceItem = null
+            old.destroy()
         }
     }
 
@@ -88,23 +122,29 @@ Item {
         return false
     }
 
-    ShaderEffectSource {
-        id: picture
+    Component {
+        id: pictureOfPage
 
-        anchors.fill: parent
-        visible: false
-        live: false
-        recursive: true
-        onScheduledUpdateCompleted: {
-            if (root.pending === null) {
-                return
+        ShaderEffectSource {
+            id: taken
+
+            anchors.fill: parent
+            visible: false
+            live: false
+            recursive: true
+            onScheduledUpdateCompleted: {
+                if (root.pending === null || root.picture !== taken) {
+                    return
+                }
+                noPicture.stop()
+                const change = root.pending
+                root.pending = null
+                taken.opacity = 1
+                root.drop(root.lastPicture)
+                root.lastPicture = null
+                change()
+                settle.begin()
             }
-            noPicture.stop()
-            const change = root.pending
-            root.pending = null
-            picture.opacity = 1
-            change()
-            settle.begin()
         }
     }
 
@@ -140,6 +180,11 @@ Item {
             if (settle.drawn < 2) {
                 return
             }
+            if (root.quick && settle.drawn === 2 && !root.reading(root.page)) {
+                settle.stop()
+                fade.begin()
+                return
+            }
             if (settle.readyAt < 0) {
                 if (settle.elapsedTime * 1000 >= root.longestWait || !root.reading(root.page)) {
                     settle.readyAt = settle.drawn
@@ -170,7 +215,7 @@ Item {
         onTriggered: {
             progress = Math.min(1, progress + Math.min(frameTime, 0.05) * 1000 / Math.max(1, root.length))
             const eased = progress < 0.5 ? 2 * progress * progress : 1 - 2 * (1 - progress) * (1 - progress)
-            picture.opacity = 1 - eased
+            root.picture.opacity = 1 - eased
             if (progress >= 1) {
                 root.finish()
             }

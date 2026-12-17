@@ -33,6 +33,11 @@
       <min>100</min>
       <max>1000</max>
     </entry>
+    <!-- on a section's page the pictures at the top of the sections before and after it are read in
+         the background, so that the arrows beside its name turn to them at once -->
+    <entry name="PreloadNeighbours" type="Bool">
+      <default>true</default>
+    </entry>
     <!-- how tall the library's top bar is (dragged at its bottom edge), and with it everything
          on it: 1 as it was made, up to 2.5 times that; one for every page -->
     <entry name="HeaderZoom" type="Double">
@@ -81,6 +86,10 @@
     <!-- the same, in slots half as wide (half a small button each), and "title:C0" for the page's
          name in the middle of the bar; empty: TopBarSlots (each of its slots is two of these) -->
     <entry name="TopBarFineSlots" type="String"></entry>
+    <!-- how far the arrows beside a section's name in the top bar were dragged out from it, the same
+         for all sections ("212.5:L7:R12": the distance in a bar of the normal height; the slots
+         from which on a button is between an arrow and the name); empty: right beside it -->
+    <entry name="SectionArrowSpread" type="String"></entry>
     <!-- the top bar's buttons are locked: nothing on it can be dragged (right-click on it:
          Lock buttons) -->
     <entry name="TopBarLocked" type="Bool">

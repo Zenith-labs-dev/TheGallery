@@ -653,6 +653,7 @@ ApplicationWindow {
         visible: appWindow.tvMode || appWindow.libraryOpen
         // what the TV plays: it glows in the library
         nowPlayingUrl: appWindow.tvPlaying ? mpv.currentUrl.toString() : ""
+        videoPlaying: mpv.playbackState === MpvItem.PlaybackState.Playing
         // (paused in the middle it still glows)
         nowPlayingEnded: mpv.playbackState === MpvItem.PlaybackState.Stopped
                          || (mpv.playbackState === MpvItem.PlaybackState.Paused && mpv.atEnd)

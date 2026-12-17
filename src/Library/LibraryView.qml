@@ -62,6 +62,146 @@ Item {
     readonly property var nextSeason: arrowSeasonIndex >= 0 && arrowSeasonIndex < arrowSeasons.length - 1
                                       ? arrowSeasons[arrowSeasonIndex + 1] : null
 
+    // The arrows beside a section's name in the top bar, on the section's own page: to the
+    // section before and after it, in the order of the cards on the home page. At the first and
+    // the last one the arrow with nowhere to go is dimmed; with this on they go round instead.
+    readonly property bool sectionArrowsLoop: false
+    readonly property bool sectionArrowsShown: currentCategory !== null && currentTitle === null && currentGenre === null
+                                               && detailMovie === null && !eleganceOpen
+    readonly property var previousSection: sectionArrowsShown ? sectionBeside(-1) : null
+    readonly property var nextSection: sectionArrowsShown ? sectionBeside(1) : null
+
+    // (a section hidden from the home page is passed over; one that is open all the same has
+    // the ones around its place in the library)
+    function sectionBeside(step: int) : var {
+        const all = library.categories
+        const at = all.findIndex(category => category.path === root.currentCategoryPath)
+        for (let i = 1; at >= 0 && i < all.length; ++i) {
+            let next = at + step * i
+            if (root.sectionArrowsLoop) {
+                next = (next + all.length) % all.length
+            } else if (next < 0 || next >= all.length) {
+                return null
+            }
+            if (categoriesFlow.shown.some(category => category.path === all[next].path)) {
+                return all[next]
+            }
+        }
+        return null
+    }
+
+    // a section's page, as from its card
+    function openSection(section: var) : void {
+        if (!section || topBar.arrowsDragged || !root.navigationAllowed()) {
+            return
+        }
+        const path = section.path
+        pageFade.turn(() => {
+            root.currentGenrePath = ""
+            root.currentCategoryPath = path
+        }, LibrarySettings.preloadNeighbours)
+    }
+
+    // ---- the sections beside the open one, read in the background (see SectionPreload) ----
+    // a video plays, here or on the TV
+    property bool videoPlaying: false
+
+    // The pictures of the tiles on the first screenful of a section's page, as the tiles there
+    // ask for them: [{ url, width, height, crop }]
+    function firstPictures(section: var) : var {
+        const room = root.height - root.topHeight
+        const found = []
+        const add = (url, width, height, crop) => {
+            found.push({ url: (url ?? "").toString(), width: width, height: height, crop: crop })
+        }
+        if (room <= 0 || root.width <= 0) {
+            return found
+        }
+        const folder = (url, tileWidth) => {
+            const width = (tileWidth - Kirigami.Units.largeSpacing * 2) * Screen.devicePixelRatio
+            add(url, width, width, false)
+        }
+        if (root.isYouTube(section) || root.hasMovieFolders(section)) {
+            const layout = root.layoutOf(section, false)
+            const width = seasonsGrid.tileWidthFor(layout.columns, layout.size)
+            for (const title of section.titles.slice(0, layout.columns * Math.ceil(room / width))) {
+                folder(section.movies === true ? title.icon : title.isMovie ? "" : library.folderIcon(title.path), width)
+            }
+            return found
+        }
+        const key = section.settingsKey ?? section.name
+        const saved = Tuning.overrides["showsPerRow." + key] ?? 0
+        const columns = saved >= 4 && saved <= 12 ? saved : section.movies === true ? 8 : 9
+        const rowSpacing = Tuning.rowGap(Tuning.rowSpacingStep(Tuning.overrides["rowSpacing." + key]), Tuning.values.gridGapY)
+        const posterWidth = width => Math.max(40, Math.floor((width - Tuning.values.gridSideMargin * 2
+                                                              - (columns - 1) * Tuning.values.gridGapX) / columns))
+        const rowHeight = width => Math.round(width * 1.5) + Tuning.values.gridTitleGap + gridNameMetrics.height + rowSpacing
+        const titles = root.sortedTitles(section)
+        // (the bar to scroll it, where it is longer than the page, makes the posters smaller)
+        const inside = section.movies === true && root.moviePosterMargin > 0
+        let width = inside ? root.moviePosterWidth(columns) : posterWidth(root.width)
+        if (!inside && Math.ceil(titles.length / columns) * rowHeight(width) - rowSpacing + Kirigami.Units.largeSpacing * 2 > room) {
+            width = posterWidth(root.width - categoryView.ScrollBar.vertical.width)
+        }
+        for (const title of titles.slice(0, columns * Math.ceil(room / rowHeight(width)))) {
+            if (title.genre === true || title.collection === true) {
+                folder(title.icon, width)
+            } else {
+                add(root.posterOf(title), width * 2, width * 3, true)
+            }
+        }
+        return found
+    }
+
+    FontMetrics {
+        id: gridNameMetrics
+
+        font.pointSize: Tuning.values.gridTitleSize
+    }
+
+    SectionPreload {
+        id: sectionPreload
+
+        // (only while nothing else goes on: see preloadRest)
+        go: LibrarySettings.preloadNeighbours && root.visible && root.sectionArrowsShown && !root.videoPlaying
+            && !pageFade.turning && !preloadRest.running
+    }
+
+    // how long the page has to be at rest, wholly read, before anything is read for the others
+    Timer {
+        id: preloadRest
+
+        interval: 500
+        onTriggered: {
+            if (!LibrarySettings.preloadNeighbours) {
+                sectionPreload.clear()
+                return
+            }
+            if (!root.visible || !root.sectionArrowsShown || root.videoPlaying) {
+                return
+            }
+            if (pageFade.turning || pageFade.reading(root)) {
+                Qt.callLater(preloadRest.restart)
+                return
+            }
+            // (with the open one: its pictures are there anyway, and it is beside the next one)
+            sectionPreload.keep([root.nextSection, root.previousSection, root.currentCategory]
+                .filter((section, index, all) => section && all.findIndex(other => other && other.path === section.path) === index)
+                .map(section => ({ path: section.path, pictures: root.firstPictures(section) })))
+        }
+    }
+
+    // (what they are, or how large, may be different now; or the page is being moved)
+    readonly property var preloadFor: [LibrarySettings.preloadNeighbours, visible, sectionArrowsShown, videoPlaying, nextSection,
+                                       previousSection, currentCategoryPath, width, height, topHeight, posters.revision,
+                                       presetRevision, Tuning.overrides, pageFade.turning, categoryView.contentItem.contentY,
+                                       seasonFoldersView.contentItem.contentY]
+    onPreloadForChanged: {
+        if (LibrarySettings.preloadNeighbours ? sectionArrowsShown : true) {
+            preloadRest.restart()
+        }
+    }
+
     // Where the user dragged the arrows: { left: { x, y }, right: { x, y } }, null where they
     // are by themselves (the top outer corners of the curtains). x: how far the arrow's middle
     // is from its own edge of the window, as a share of the curtain's width; y: how far down
@@ -173,11 +313,34 @@ Item {
     // The category of YouTube videos is open (by the name of its folder): its shows are folders
     // with the icon they have in the file manager, on a page like that of a show's season
     // folders. Never posters.
-    readonly property bool inYouTube: currentCategory !== null && !moviesShown
-        && [currentCategory.name, currentCategory.path.split("/").pop()].some(name => name.toLowerCase().replace(/[^a-z]/g, "").includes("youtube"))
+    readonly property bool inYouTube: currentCategory !== null && isYouTube(currentCategory)
+    function isYouTube(category: var) : bool {
+        return category.movies !== true
+            && [category.name, category.path.split("/").pop()].some(name => name.toLowerCase().replace(/[^a-z]/g, "").includes("youtube"))
+    }
     readonly property bool youTubeShown: inYouTube && currentTitle === null
-    // a page of folders is open: the season folders of a show, or the YouTube videos
-    readonly property bool folderPageShown: seasonFoldersShown || youTubeShown
+    // The genre folders of the movies are on such a page too. (Where there are movies loose beside
+    // them these are posters, and the page is a grid of posters.)
+    function hasMovieFolders(category: var) : bool {
+        return category.movies === true && category.titles.length > 0
+            && category.titles.every(title => title.genre === true || title.collection === true)
+    }
+    readonly property bool movieFoldersShown: genresShown && currentTitle === null && hasMovieFolders(currentCategory)
+    // the folders of a category are on the page for folders
+    readonly property bool categoryFoldersShown: youTubeShown || movieFoldersShown
+    // a page of folders is open: the season folders of a show, or those of a category
+    readonly property bool folderPageShown: seasonFoldersShown || categoryFoldersShown
+    // Movies as posters (those of a genre, of a collection) are between the curtains, which are
+    // where they are on the page of the folders; as far from them as the folders there.
+    readonly property bool moviePostersShown: collectionShown || (moviesShown && currentTitle === null && !movieFoldersShown)
+    readonly property real moviePosterMargin: episodeCurtain > 0 ? seasonCurtain + loneSpotEdgeInset : 0
+    // how wide they are, and what is left over at each side of so many in a row
+    function moviePosterWidth(columns: int) : int {
+        return Math.max(40, Math.floor((root.width - moviePosterMargin * 2 - (columns - 1) * Tuning.values.gridGapX) / columns))
+    }
+    function moviePosterSide(columns: int) : real {
+        return Math.max(0, Math.floor((root.width - columns * moviePosterWidth(columns) - (columns - 1) * Tuning.values.gridGapX) / 2))
+    }
     // the seasons whose episodes are listed: the opened one, or the only one of a single-season show
     // a collection of movies ("Kill Bill") is open: its movies are shown as posters
     readonly property bool collectionShown: currentTitle !== null && currentTitle.collection === true
@@ -266,8 +429,11 @@ Item {
         if (root.currentCategory === null || root.currentTitle !== null || root.detailMovie !== null || root.eleganceOpen) {
             return false
         }
+        return root.getMoreFor(root.currentCategory)
+    }
+    function getMoreFor(category: var) : bool {
         const same = path => path.replace(/\/+$/, "")
-        const folder = Libraries.folders.find(entry => same(entry.path) === same(root.currentCategory.path))
+        const folder = Libraries.folders.find(entry => same(entry.path) === same(category.path))
         return folder ? folder.getMore !== false : true
     }
 
@@ -376,6 +542,112 @@ Item {
 
         level: 2
         visible: false
+    }
+
+    // (never seen: the name of every section as it is in the bar on its page, in full size, and the
+    // buttons that are not the same there, for the arrows beside the name: see TopBarLayout's pages)
+    Item {
+        id: sectionSizes
+
+        property int revision: 0
+        readonly property var pages: {
+            revision
+            const found = []
+            for (let i = 0; i < sectionNames.count; ++i) {
+                const size = sectionNames.itemAt(i)
+                if (size) {
+                    found.push({ key: size.modelData.path, half: size.half, text: size.textWidth,
+                                 widths: { perRow: root.barSmallWidth, findMore: size.findMore, columns: size.columns } })
+                }
+            }
+            return found
+        }
+
+        // the "More ..." button is as wide on every section as the longest of its words needs
+        readonly property real moreWidth: {
+            revision
+            let widest = 0
+            for (let i = 0; i < sectionNames.count; ++i) {
+                widest = Math.max(widest, sectionNames.itemAt(i)?.moreWidth ?? 0)
+            }
+            return Math.ceil(widest)
+        }
+
+        visible: false
+
+        Repeater {
+            id: sectionNames
+
+            model: categoriesFlow.shown
+            onItemAdded: sectionSizes.revision++
+            onItemRemoved: sectionSizes.revision++
+
+            Item {
+                id: sectionSize
+
+                required property var modelData
+                readonly property real half: nameSize.half
+                readonly property real textWidth: nameSize.textWidth
+                readonly property real findMore: root.getMoreFor(modelData) ? sectionSizes.moreWidth : 0
+                readonly property real moreWidth: root.isYouTube(modelData) ? 0 : findMoreSize.implicitWidth
+                readonly property real columns: root.isYouTube(modelData) ? columnsToggle.width : 0
+
+                // (all of it as in barTitle and its lettering; no Heading: that has a weight of its
+                // own, which can be set after the section's)
+                Text {
+                    id: nameSize
+
+                    readonly property string name: sectionSize.modelData.name
+                    readonly property string styleKey: SectionFonts.keyOf(name)
+                    readonly property var sectionFont: styleKey !== "" && !LibrarySettings.sectionFontsOff.includes(name.trim().toLowerCase())
+                                                       ? SectionFonts.of(name) : null
+                    readonly property var style: sectionFont !== null ? sectionFont.lettering : null
+                    readonly property real size: sectionFont !== null ? root.barTitleSize * sectionFont.scale * 4 / 3 : 0
+                    readonly property real outline: style ? (style.inner > 0 ? Math.max(1, size * style.inner) : 0)
+                                                            + (style.outer > 0 ? Math.max(1, size * style.outer) : 0) : 0
+                    readonly property real edge: style && style.depth > 0 ? Math.max(1, size * style.depth) * (style.depthSlant > 0 ? style.depthSlant : 0) : 0
+                    readonly property real highlight: style && style.highlight > 0 ? Math.max(1, size * style.highlight) : 0
+                    readonly property real textWidth: {
+                        sizeMetrics.font // (measured again with the font it is in now)
+                        implicitWidth
+                        return sizeMetrics.advanceWidth(text) + (style ? Math.ceil(outline * 2.6 + edge) : 0)
+                    }
+                    // from its middle to the end of its letters, with their outlines
+                    readonly property real half: {
+                        sizeMetrics.font
+                        implicitWidth
+                        const letters = sizeMetrics.tightBoundingRect(text)
+                        return style ? (letters.width - style.upright * letters.height + (style.snap === true ? Math.max(edge, highlight) : 0)) / 2 + outline
+                                     : letters.width / 2
+                    }
+
+                    textFormat: Text.PlainText
+                    text: styleKey === "youtube videos" && sectionFont !== null && name.toLowerCase().includes("tube") ? root.withTubeRoom(name)
+                          : style && style.capitals === true ? name.toUpperCase() : name
+                    font.pointSize: root.barTitleSize * (sectionFont ? sectionFont.scale : 1)
+                    font.family: sectionFont ? sectionFont.family : headingSize.font.family
+                    font.bold: sectionFont ? sectionFont.bold : headingSize.font.bold
+                    font.variableAxes: sectionFont ? sectionFont.axes : ({})
+                    font.letterSpacing: style ? (style.gap !== undefined ? size * style.gap : outline * style.spacing) : 0
+                }
+
+                FontMetrics {
+                    id: sizeMetrics
+
+                    font: nameSize.font
+                }
+
+                // (beside the name, not in it: it would take over its font)
+                ToolButton {
+                    id: findMoreSize
+
+                    font.pointSize: root.barFontSize
+                    icon.width: root.barIconSize
+                    icon.height: root.barIconSize
+                    text: Shop.findLabel(sectionSize.modelData.name, sectionSize.modelData.movies === true)
+                }
+            }
+        }
     }
 
     // The bar's buttons come in two sizes: wide ones with a word (Back, Donate, Rescan, Add), as
@@ -507,6 +779,18 @@ Item {
         enabled: root.visible && root.fullScreenKeyF
         onActivated: root.fullScreenToggleRequested()
     }
+    // Ctrl+Left / Ctrl+Right: the arrows beside a section's name. Also only in the library's own
+    // window: in the player's they are the player's (Seek Big Step), and would be taken twice.
+    Shortcut {
+        sequence: "Ctrl+Left"
+        enabled: root.visible && root.fullScreenKeyF && root.previousSection !== null
+        onActivated: root.openSection(root.previousSection)
+    }
+    Shortcut {
+        sequence: "Ctrl+Right"
+        enabled: root.visible && root.fullScreenKeyF && root.nextSection !== null
+        onActivated: root.openSection(root.nextSection)
+    }
 
     // the Help menu's "Support The Gallery": the same window as the Donate button's
     function openDonate() : void {
@@ -529,6 +813,8 @@ Item {
     // the thumbnails, so that an arrow is never over a thumbnail.
     readonly property int showArrowEdge: 14
     readonly property int showArrowSize: Math.round(Math.max(30, Math.min(46, Math.max(backdrop.sideWidth, 48) * 0.42)))
+    // (beside a section's name: as large on all of them, also where the curtains are pulled back)
+    readonly property int sectionArrowSize: Math.round(Math.max(30, Math.min(46, Math.max(backdrop.style === "theater" ? backdrop.curtainWidth : 0, 48) * 0.42)))
     // With curtains at the sides the thumbnails stay between them: the room at each side is
     // then the curtain (as wide as it is by itself, not pulled back) and a small gap.
     readonly property real episodeCurtain: backdrop.style === "theater" ? backdrop.curtainWidth : 0
@@ -923,8 +1209,10 @@ Item {
     // is on is kept apart (under key), so switching the preset off shows what the show had
     // before. A show that was never set: 5 in a row.
     readonly property var seasonLayout: {
-        // (the page of YouTube folders has one too)
-        const title = root.currentTitle ?? (root.youTubeShown ? root.currentCategory : null)
+        // (the page of a category's folders has one too)
+        return root.layoutOf(root.currentTitle ?? (root.categoryFoldersShown ? root.currentCategory : null), root.liveActionShown)
+    }
+    function layoutOf(title: var, liveAction: bool) : var {
         if (!title || root.presetRevision < 0) {
             return {columns: 5, size: Tuning.seasonFolderDefault, rows: Tuning.rowSpacingDefault, key: ""}
         }
@@ -933,7 +1221,7 @@ Item {
         const saved = Tuning.record(key)
         const columns = saved.columns === 4 || saved.columns === 5 ? saved.columns : (preset.columns ?? 5)
         // (what a show has until it is set: larger folders in closer rows for live action)
-        const usual = columns === 5 && root.liveActionShown ? {size: 7, rows: Tuning.rowSpacingTightest}
+        const usual = columns === 5 && liveAction ? {size: 7, rows: Tuning.rowSpacingTightest}
                                                             : {size: Tuning.seasonFolderDefault, rows: Tuning.rowSpacingDefault}
         let size = saved["size" + columns]
         if (!(size >= 1 && size <= Tuning.seasonFolderSteps)) {
@@ -1268,8 +1556,8 @@ Item {
         const back = root.lastPageKey.startsWith(root.pageKey)
         root.lastPageKey = root.pageKey
         if (!back && !root.keepPlace) {
-            if (root.currentTitle === null) {
-                seasonsGrid.youTubeY = 0
+            if (root.currentTitle === null && root.currentGenrePath === "") {
+                seasonsGrid.categoryY = 0
             }
             root.pageToTop()
             // (and once what is on the page has changed)
@@ -1282,7 +1570,7 @@ Item {
         const title = root.currentTitle
         if (title === null) {
             categoryView.contentItem.contentY = 0
-            if (root.youTubeShown) {
+            if (root.categoryFoldersShown) {
                 seasonFoldersView.contentItem.contentY = 0
             }
         } else if (title.collection === true) {
@@ -1377,6 +1665,8 @@ Item {
                     // on a section's name (on its own page): its Special font too, at the top
                     const onName = barTitle.visible && barTitle.sectionKey !== ""
                                    && barTitle.contains(mapToItem(barTitle, mouse.x, mouse.y))
+                                   && Math.abs(mapToItem(barTitle, mouse.x, mouse.y).x - barTitle.width / 2) <= barTitle.width / 2 - barTitle.besideFree
+                    barMenu.onArrow = false
                     barMenu.section = onName ? barTitle.sectionKey : ""
                     barMenu.popup()
                 }
@@ -1490,11 +1780,11 @@ Item {
                             : root.currentCategory
                               ? (tubeBoxShown ? root.withTubeRoom(root.currentCategory.name)
                                  : capitalsShown ? root.currentCategory.name.toUpperCase() : root.currentCategory.name)
-                              : KI18n.i18nc("@title", "Library")
+                              : capitalsShown ? KI18n.i18nc("@title", "Library").toUpperCase() : KI18n.i18nc("@title", "Library")
                     // the YouTube Videos page: "Tube" in a red box, as in YouTube's classic logo
                     // (a thin space on each side of it makes room for the box); not with its
                     // Special font off
-                    readonly property bool tubeBoxShown: sectionKey === "youtube videos" && sectionFont !== null
+                    readonly property bool tubeBoxShown: styleKey === "youtube videos" && sectionFont !== null
                                                          && root.currentCategory.name.toLowerCase().includes("tube")
                     // (in capitals, where the section's lettering is in them)
                     readonly property bool capitalsShown: sectionFont !== null && sectionFont.lettering !== null
@@ -1503,10 +1793,17 @@ Item {
                     // on a main section's own page its name is in that section's font (see
                     // SectionFonts.qml), unless that was switched off (right-click on the name:
                     // Special font); a show's or a genre's name is in the normal one
-                    readonly property string sectionKey: root.currentTitle === null && !root.currentGenre && root.currentCategory !== null
-                                                         ? SectionFonts.keyOf(root.currentCategory.name) : ""
+                    // (and on the home page "Library", in its brass plaque: key "library", no section's)
+                    readonly property string styleKey: root.currentTitle === null && !root.currentGenre
+                                                       ? (root.currentCategory !== null ? SectionFonts.keyOf(root.currentCategory.name) : "library")
+                                                       : ""
+                    // (what its Special font is switched off by: the section's own name, as two
+                    // sections, "Movies" and "Cinema", can be in the same style)
+                    readonly property string sectionKey: styleKey === "" || styleKey === "library" ? styleKey
+                                                         : root.currentCategory.name.trim().toLowerCase()
                     readonly property var sectionFont: sectionKey !== "" && !LibrarySettings.sectionFontsOff.includes(sectionKey)
-                                                       ? SectionFonts.of(root.currentCategory.name) : null
+                                                       ? (styleKey === "library" ? SectionFonts.ofLibrary() : SectionFonts.of(root.currentCategory.name))
+                                                       : null
                     // how wide it is on one line, and where it breaks best onto two (at the space
                     // that makes the longer of the two lines the shortest)
                     // (measured again whenever the text is laid out again: a font just loaded can
@@ -1515,9 +1812,35 @@ Item {
                         implicitWidth
                         return titleMetrics.advanceWidth(fullName) + letteringRoom
                     }
+                    // A section's name in its style that is longer than the bar has room for is made
+                    // just so much smaller that it fits, on one line (fit: 1, its full size; set by
+                    // topBar). Not the names the styles are called by ("Live Action"): they are short.
+                    // (On a section's own page any name: the arrows beside it stay where they are.)
+                    readonly property bool shrinks: root.sectionArrowsShown || (sectionFont !== null && styleKey !== "library" && sectionKey !== styleKey)
+                    property real fit: 1
+                    readonly property real nameSize: root.barTitleSize * (shrinks ? fit : 1)
+                    // (how wide it is in its full size)
+                    readonly property real fullWidth: {
+                        implicitWidth
+                        fullMetrics.font // (measured again with the font it is in now)
+                        return shrinks ? fullMetrics.advanceWidth(fullName) + letteringRoom / fit : oneLineWidth
+                    }
+                    onFullWidthChanged: topBar.later()
+                    FontMetrics {
+                        id: fullMetrics
+
+                        font.pointSize: root.barTitleSize * (barTitle.sectionFont ? barTitle.sectionFont.scale : 1)
+                        font.family: barTitle.font.family
+                        font.bold: barTitle.font.bold
+                        font.variableAxes: barTitle.font.variableAxes
+                        font.letterSpacing: barTitle.font.letterSpacing / (barTitle.shrinks ? barTitle.fit : 1)
+                    }
                     readonly property var twoLines: {
                         implicitWidth
                         let best = { at: -1, width: oneLineWidth }
+                        if (shrinks) {
+                            return best
+                        }
                         for (let at = fullName.indexOf(" "); at > 0; at = fullName.indexOf(" ", at + 1)) {
                             const first = fullName.slice(0, at).trim()
                             const second = fullName.slice(at + 1).trim()
@@ -1532,7 +1855,7 @@ Item {
                         return best
                     }
 
-                    font.pointSize: root.barTitleSize * (sectionFont ? sectionFont.scale : 1)
+                    font.pointSize: nameSize * (sectionFont ? sectionFont.scale : 1)
                     font.family: sectionFont ? sectionFont.family : headingSize.font.family
                     font.bold: sectionFont ? sectionFont.bold : headingSize.font.bold
                     font.variableAxes: sectionFont ? sectionFont.axes : ({})
@@ -1541,7 +1864,7 @@ Item {
                     readonly property var letteringStyle: sectionFont !== null ? sectionFont.lettering : null
                     // (the lettering's outlines, from the size the name is in; its letters a little
                     // apart, and room for the outlines at both ends)
-                    readonly property real letteringSize: sectionFont !== null ? root.barTitleSize * sectionFont.scale * 4 / 3 : 0
+                    readonly property real letteringSize: sectionFont !== null ? nameSize * sectionFont.scale * 4 / 3 : 0
                     readonly property real innerWidth: letteringStyle && letteringStyle.inner > 0 ? Math.max(1, letteringSize * letteringStyle.inner) : 0
                     readonly property real outlineWidth: letteringStyle ? innerWidth + (letteringStyle.outer > 0 ? Math.max(1, letteringSize * letteringStyle.outer) : 0) : 0
                     // (how deep its 3D edge is, and how far right it goes for each unit down)
@@ -1550,9 +1873,14 @@ Item {
                     // (its letters apart by a part of the outlines' width, or of the name's size: gap)
                     font.letterSpacing: letteringStyle ? (letteringStyle.gap !== undefined ? letteringSize * letteringStyle.gap
                                                                                           : outlineWidth * letteringStyle.spacing) : 0
-                    readonly property real letteringRoom: letteringStyle ? Math.ceil(outlineWidth * 2.6 + letteringDepth * letteringSlant) : 0
+                    // (and for a plaque around it, room for it and its shadow at both ends)
+                    readonly property real letteringRoom: letteringStyle ? Math.ceil(outlineWidth * 2.6 + letteringDepth * letteringSlant)
+                                                                           + (lettering.plaque ? 2 * (Math.ceil(lettering.bounds.height * lettering.plaque.padX) + plaqueCanvas.room) : 0)
+                                                                         : 0
+                    // (the Library's name in a plain style: in the normal colour)
                     color: sectionFont === null ? headingSize.color
                            : letteringStyle ? "transparent"
+                           : styleKey === "library" ? headingSize.color
                            : SectionFonts.colourOf(root.currentCategory.name)
                     text: splitAt > 0 ? fullName.slice(0, splitAt).trim() + "\n" + fullName.slice(splitAt + 1).trim() : fullName
                     textFormat: Text.PlainText
@@ -1565,7 +1893,91 @@ Item {
                     visible: !root.eleganceOpen && !(libraryToolBar.narrow && root.showPageShown && root.seasonFoldersShown)
 
                     // (moved along the bar like a button; it is no button, a click does nothing)
-                    BarDragArea { key: "title"; bar: topBar; isButton: false }
+                    BarDragArea {
+                        key: "title"
+                        bar: topBar
+                        isButton: false
+                        // (with the arrows out from it, there can be buttons beside it)
+                        anchors.leftMargin: barTitle.besideFree
+                        anchors.rightMargin: barTitle.besideFree
+                    }
+
+                    // ---- the arrows to the section before and after this one ----
+                    // They are part of the name for the bar: as much room is kept for them at
+                    // either side (see TopBarLayout; the same on every section), so it stays in the middle and
+                    // nothing comes over them, and they are moved along the bar with it.
+                    // (the gap from the letters to an arrow, in pixels: 14 to 16 with a taller bar)
+                    readonly property int arrowGap: Math.round(14 + (root.barZoom - 1) * 4 / 3)
+                    readonly property int besideRoom: root.sectionArrowsShown ? 2 * (arrowGap + root.sectionArrowSize) : 0
+                    readonly property int besideHeight: root.sectionArrowsShown ? root.sectionArrowSize : 0
+                    onBesideRoomChanged: topBar.later()
+                    onLettersHalfChanged: topBar.later()
+                    // (how much of its block is free at either side: the arrows are in the same place
+                    // for every name, and may have been dragged out)
+                    readonly property real besideFree: !root.sectionArrowsShown ? 0
+                        : Math.max(0, (width - oneLineWidth - (topBar.spread > 0 ? 0 : besideRoom)) / 2)
+                    // (over the buttons while they are dragged across them)
+                    z: topBar.arrowsDragged || topBar.arrowsGliding ? 1 : 0
+                    // (from the middle of the name to the end of its letters, with their outlines)
+                    readonly property real lettersHalf: {
+                        if (!lettering.visible) {
+                            titleMetrics.font
+                            implicitWidth
+                            return (splitAt > 0 ? twoLines.width : titleMetrics.tightBoundingRect(fullName).width) / 2
+                        }
+                        // (letters that lean are stood straight: that much narrower)
+                        return (lettering.bounds.width - lettering.upright * lettering.bounds.height
+                                + (lettering.snap ? Math.max(lettering.depth * lettering.slant, lettering.highlight) : 0)) / 2
+                               + lettering.thick
+                    }
+
+                    // (the very arrows of a show's page and its seasons, as large as there. Dragged,
+                    // when the bar's buttons are not locked, both go as far out from the name)
+                    component SectionArrow: ShowArrow {
+                        id: sectionArrow
+
+                        required property var section
+
+                        visible: root.sectionArrowsShown
+                        target: section ? { name: (pointsLeft ? "Previous: %1" : "Next: %1").arg(section.name) } : null
+                        endText: pointsLeft ? "First section" : "Last section"
+                        width: root.sectionArrowSize
+                        height: width
+                        x: Math.round(pointsLeft ? barTitle.width / 2 - topBar.arrowBase - width - topBar.shownSpread
+                                                 : barTitle.width / 2 + topBar.arrowBase + topBar.shownSpread)
+                        y: Math.round((barTitle.height - height) / 2)
+                        ToolTip.visible: arrowHover.hovered && !topBar.arrowBar.dragging
+                        // (the bar's menu, with Reset arrow position in it, where it can be dragged)
+                        onMenuRequested: {
+                            if (!LibrarySettings.topBarLocked) {
+                                barMenu.section = ""
+                                barMenu.onArrow = true
+                                barMenu.popup()
+                            }
+                        }
+
+                        HoverHandler {
+                            id: arrowHover
+                        }
+
+                        // (a click is this one's; moved further, it is a drag and never a click)
+                        BarDragArea {
+                            key: sectionArrow.pointsLeft ? "left" : "right"
+                            bar: topBar.arrowBar
+                            isButton: false
+                            onActivated: root.openSection(sectionArrow.section)
+                        }
+                    }
+
+                    SectionArrow {
+                        pointsLeft: true
+                        section: root.previousSection
+                    }
+
+                    SectionArrow {
+                        pointsLeft: false
+                        section: root.nextSection
+                    }
 
                     FontMetrics {
                         id: titleMetrics
@@ -1642,6 +2054,21 @@ Item {
                         readonly property real shadowBlur: style && style.shadowBlur > 0 ? barTitle.letteringSize * style.shadowBlur : 0
                         // (scratches cut out of the letters, if they have them: see scratchLayer)
                         readonly property bool scratched: style !== null && style.scratches > 0
+                        // (letters engraved in a brass plaque, the Library's: see plaqueCanvas, engraveLayer)
+                        readonly property bool engraved: style !== null && style.engraved === true
+                        readonly property var plaque: style && style.plaque !== undefined ? style.plaque : null
+                        // (the plate: its letters' height around them, on whole pixels of the screen)
+                        readonly property rect plate: {
+                            if (!plaque) {
+                                return Qt.rect(0, 0, 0, 0)
+                            }
+                            const tall = bounds.height
+                            const left = onPixel(textX + bounds.x - tall * plaque.padX, origin.x)
+                            const right = onPixel(textX + bounds.x + bounds.width + tall * plaque.padX, origin.x)
+                            const top = onPixel(textY - tall * plaque.padY, origin.y)
+                            const bottom = onPixel(textY + tall + tall * plaque.padY, origin.y)
+                            return Qt.rect(left, top, right - left, bottom - top)
+                        }
                         readonly property point shadow: style && style.shadowOffset !== undefined
                                                         ? Qt.point(barTitle.letteringSize * style.shadowOffset[0] + depth * slant,
                                                                    depth + barTitle.letteringSize * style.shadowOffset[1])
@@ -1702,6 +2129,129 @@ Item {
                         visible: style !== null
                         anchors.fill: parent
 
+                        // The Library's brass plaque, behind its engraved name: a plate with rounded
+                        // corners and a thin bevel (light on its top and left, dark on its bottom and
+                        // right), a brass face with a soft diagonal sheen and a fine brushed grain
+                        // across it (the same every time), small screws in its corners when the bar is
+                        // larger, and a soft shadow under it. On whole pixels of the screen.
+                        Canvas {
+                            id: plaqueCanvas
+
+                            readonly property var plaque: lettering.plaque
+                            readonly property real tall: lettering.bounds.height
+                            // (room around the plate for its shadow)
+                            readonly property int room: plaque ? Math.ceil(tall * (plaque.shadowBlur * 1.5 + plaque.shadowOffset)) + 1 : 0
+                            readonly property bool screwsShown: plaque !== null && plaque.screws === true && root.barZoom >= plaque.screwsMinZoom
+                            // (drawn again whenever where it is, or how large, changes)
+                            readonly property var place: [lettering.plate, tall, room, screwsShown, plaque]
+
+                            x: lettering.plate.x - room
+                            y: lettering.plate.y - room
+                            width: lettering.plate.width + 2 * room
+                            height: lettering.plate.height + 2 * room
+                            visible: plaque !== null
+                            onPlaceChanged: requestPaint()
+                            onPaint: {
+                                const context = getContext("2d")
+                                context.reset()
+                                if (!plaque || lettering.plate.width <= 0) {
+                                    return
+                                }
+                                const left = room
+                                const top = room
+                                const wide = lettering.plate.width
+                                const high = lettering.plate.height
+                                const radius = Math.max(1, tall * plaque.radius)
+                                const bevel = Math.max(1, Math.round(tall * plaque.bevel))
+                                function rounded(x, y, w, h, r) {
+                                    context.beginPath()
+                                    context.moveTo(x + r, y)
+                                    context.arcTo(x + w, y, x + w, y + h, r)
+                                    context.arcTo(x + w, y + h, x, y + h, r)
+                                    context.arcTo(x, y + h, x, y, r)
+                                    context.arcTo(x, y, x + w, y, r)
+                                    context.closePath()
+                                }
+                                // the shadow under the plate
+                                context.save()
+                                context.shadowColor = Qt.rgba(0, 0, 0, plaque.shadowOpacity)
+                                context.shadowBlur = tall * plaque.shadowBlur
+                                context.shadowOffsetX = 0
+                                context.shadowOffsetY = tall * plaque.shadowOffset
+                                context.fillStyle = plaque.dark
+                                rounded(left, top, wide, high, radius)
+                                context.fill()
+                                context.restore()
+                                // the bevel: dark, light where it is not the bottom or the right
+                                context.save()
+                                rounded(left, top, wide, high, radius)
+                                context.clip()
+                                context.fillStyle = plaque.dark
+                                context.fillRect(left, top, wide, high)
+                                context.fillStyle = plaque.light
+                                context.fillRect(left, top, wide - bevel, high - bevel)
+                                // the face: brass, with a soft sheen going across it diagonally
+                                const faceLeft = left + bevel
+                                const faceTop = top + bevel
+                                const faceWide = wide - 2 * bevel
+                                const faceHigh = high - 2 * bevel
+                                const reach = (faceWide + faceHigh) / 2
+                                const face = context.createLinearGradient(faceLeft, faceTop, faceLeft + reach, faceTop + reach)
+                                const mid = Qt.color(plaque.mid)
+                                const light = Qt.color(plaque.light)
+                                const dark = Qt.color(plaque.dark)
+                                face.addColorStop(0, Qt.tint(mid, Qt.rgba(light.r, light.g, light.b, plaque.sheen * 0.4)))
+                                face.addColorStop(0.3, mid)
+                                face.addColorStop(0.45, Qt.tint(mid, Qt.rgba(light.r, light.g, light.b, plaque.sheen)))
+                                face.addColorStop(0.62, mid)
+                                face.addColorStop(1, Qt.tint(mid, Qt.rgba(dark.r, dark.g, dark.b, plaque.sheen * 0.5)))
+                                context.fillStyle = face
+                                rounded(faceLeft, faceTop, faceWide, faceHigh, Math.max(0.5, radius - bevel))
+                                context.fill()
+                                context.clip()
+                                // its brushed grain: fine streaks across it, a little lighter or darker
+                                let seed = 220
+                                function random() {
+                                    seed = (seed * 16807) % 2147483647
+                                    return seed / 2147483647
+                                }
+                                for (let y = faceTop; y < faceTop + faceHigh; ++y) {
+                                    for (let x = faceLeft - random() * faceWide * 0.2; x < faceLeft + faceWide;) {
+                                        const length = faceWide * (0.01 + random() * 0.12)
+                                        const strength = plaque.grain * (random() * 2 - 1)
+                                        context.fillStyle = strength > 0 ? Qt.rgba(1, 1, 1, strength) : Qt.rgba(0, 0, 0, -strength)
+                                        context.fillRect(x, y, length, 1)
+                                        x += length
+                                    }
+                                }
+                                // the screws: small dark brass heads with a slot, lit from the top left
+                                if (screwsShown) {
+                                    const size = Math.max(1.5, tall * 0.07)
+                                    const inset = bevel + tall * 0.3
+                                    const screw = Qt.color(plaque.screwColour)
+                                    for (const at of [[faceLeft - bevel + inset, faceTop - bevel + inset],
+                                                      [left + wide - inset, faceTop - bevel + inset],
+                                                      [faceLeft - bevel + inset, top + high - inset],
+                                                      [left + wide - inset, top + high - inset]]) {
+                                        const head = context.createRadialGradient(at[0] - size * 0.35, at[1] - size * 0.35, 0, at[0], at[1], size)
+                                        head.addColorStop(0, Qt.tint(screw, Qt.rgba(light.r, light.g, light.b, 0.55)))
+                                        head.addColorStop(1, screw)
+                                        context.fillStyle = head
+                                        context.beginPath()
+                                        context.arc(at[0], at[1], size, 0, 2 * Math.PI)
+                                        context.fill()
+                                        context.strokeStyle = Qt.rgba(0.12, 0.08, 0.03, 0.85)
+                                        context.lineWidth = Math.max(1, size * 0.28)
+                                        context.beginPath()
+                                        context.moveTo(at[0] - size * 0.7, at[1] + size * 0.7)
+                                        context.lineTo(at[0] + size * 0.7, at[1] - size * 0.7)
+                                        context.stroke()
+                                    }
+                                }
+                                context.restore()
+                            }
+                        }
+
                         // the shadow: the outlined name, a little down and to the right, see-through
                         // (made see-through as one, so that where its parts overlap is no darker; a
                         // soft one with room around it to be soft in)
@@ -1711,6 +2261,8 @@ Item {
                             anchors.fill: parent
                             anchors.margins: -room
                             opacity: lettering.style && lettering.style.shadowOpacity !== undefined ? lettering.style.shadowOpacity : 0.45
+                            // (none for letters that have no shadow: engraved ones)
+                            visible: opacity > 0
                             layer.enabled: lettering.visible
                             layer.samples: 4
                             layer.effect: lettering.shadowBlur > 0 ? softShadow : null
@@ -1863,8 +2415,8 @@ Item {
                                     x2: 0
                                     y2: lettering.textY + lettering.highlight + lettering.bounds.height
 
-                                    GradientStop { position: 0; color: lettering.style && !lettering.scratched ? lettering.style.fillTop : "transparent" }
-                                    GradientStop { position: 1; color: lettering.style && !lettering.scratched ? lettering.style.fillBottom : "transparent" }
+                                    GradientStop { position: 0; color: lettering.style && !lettering.scratched && !lettering.engraved ? lettering.style.fillTop : "transparent" }
+                                    GradientStop { position: 1; color: lettering.style && !lettering.scratched && !lettering.engraved ? lettering.style.fillBottom : "transparent" }
                                 }
 
                                 PathText {
@@ -1873,6 +2425,150 @@ Item {
                                     font: barTitle.font
                                     text: lettering.shapeText
                                 }
+                            }
+                        }
+
+                        // Engraved letters (the Library's, in its brass plaque): a light lip along the
+                        // cuts' lower edges (the letters in its colour, a little lower, under them),
+                        // then the cuts, darker, with a shadow inside their upper edges (the letters in
+                        // its colour, and in theirs a little lower over that, kept to the letters' own
+                        // shape by a mask). On whole pixels of the screen, as crisp as other letters.
+                        Item {
+                            id: engraveLayer
+
+                            readonly property real lip: lettering.engraved ? Math.max(1, Math.round(barTitle.letteringSize * lettering.style.lip)) : 0
+                            readonly property real cutShadow: lettering.engraved ? Math.max(1, Math.round(barTitle.letteringSize * lettering.style.cutShadow)) : 0
+
+                            x: lettering.snap ? Math.round(lettering.origin.x) - lettering.origin.x : 0
+                            y: lettering.snap ? Math.round(lettering.origin.y) - lettering.origin.y : 0
+                            width: lettering.width
+                            height: lettering.height
+                            visible: lettering.engraved
+
+                            Shape {
+                                x: -engraveLayer.x
+                                y: -engraveLayer.y
+                                width: lettering.width
+                                height: lettering.height
+                                preferredRendererType: Shape.CurveRenderer
+                                transform: Matrix4x4 { matrix: lettering.straighten }
+
+                                ShapePath {
+                                    strokeColor: "transparent"
+                                    strokeWidth: -1
+                                    fillRule: ShapePath.WindingFill
+                                    fillColor: lettering.engraved ? lettering.style.lipColour : "transparent"
+
+                                    PathText {
+                                        x: lettering.textX
+                                        y: lettering.textY + engraveLayer.lip
+                                        font: barTitle.font
+                                        text: lettering.engraved ? lettering.text : ""
+                                    }
+                                }
+                            }
+                            Item {
+                                id: engraveCut
+
+                                anchors.fill: parent
+
+                                Shape {
+                                    x: -engraveLayer.x
+                                    y: -engraveLayer.y
+                                    width: lettering.width
+                                    height: lettering.height
+                                    preferredRendererType: Shape.CurveRenderer
+                                    transform: Matrix4x4 { matrix: lettering.straighten }
+
+                                    ShapePath {
+                                        strokeColor: "transparent"
+                                        strokeWidth: -1
+                                        fillRule: ShapePath.WindingFill
+                                        fillColor: lettering.engraved ? lettering.style.cutShadowColour : "transparent"
+
+                                        PathText {
+                                            x: lettering.textX
+                                            y: lettering.textY
+                                            font: barTitle.font
+                                            text: lettering.engraved ? lettering.text : ""
+                                        }
+                                    }
+                                    ShapePath {
+                                        strokeColor: "transparent"
+                                        strokeWidth: -1
+                                        fillRule: ShapePath.WindingFill
+                                        fillGradient: LinearGradient {
+                                            x1: 0
+                                            y1: lettering.textY
+                                            x2: 0
+                                            y2: lettering.textY + lettering.bounds.height
+
+                                            GradientStop { position: 0; color: lettering.engraved ? lettering.style.fillTop : "transparent" }
+                                            GradientStop { position: 1; color: lettering.engraved ? lettering.style.fillBottom : "transparent" }
+                                        }
+
+                                        PathText {
+                                            x: lettering.textX
+                                            y: lettering.textY + engraveLayer.cutShadow
+                                            font: barTitle.font
+                                            text: lettering.engraved ? lettering.text : ""
+                                        }
+                                    }
+                                }
+                            }
+                            // (the letters' own shape, as the mask)
+                            Item {
+                                id: engraveMask
+
+                                anchors.fill: parent
+
+                                Shape {
+                                    x: -engraveLayer.x
+                                    y: -engraveLayer.y
+                                    width: lettering.width
+                                    height: lettering.height
+                                    preferredRendererType: Shape.CurveRenderer
+                                    transform: Matrix4x4 { matrix: lettering.straighten }
+
+                                    ShapePath {
+                                        strokeColor: "transparent"
+                                        strokeWidth: -1
+                                        fillRule: ShapePath.WindingFill
+                                        fillColor: "white"
+
+                                        PathText {
+                                            x: lettering.textX
+                                            y: lettering.textY
+                                            font: barTitle.font
+                                            text: lettering.engraved ? lettering.text : ""
+                                        }
+                                    }
+                                }
+                            }
+                            ShaderEffectSource {
+                                id: engraveCutSource
+
+                                anchors.fill: parent
+                                visible: false
+                                sourceItem: lettering.engraved ? engraveCut : null
+                                hideSource: true
+                            }
+                            ShaderEffectSource {
+                                id: engraveMaskSource
+
+                                anchors.fill: parent
+                                visible: false
+                                sourceItem: lettering.engraved ? engraveMask : null
+                                hideSource: true
+                            }
+                            MultiEffect {
+                                anchors.fill: parent
+                                visible: lettering.engraved
+                                source: engraveCutSource
+                                maskEnabled: true
+                                maskSource: engraveMaskSource
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin: 1.0
                             }
                         }
 
@@ -2217,17 +2913,22 @@ Item {
                 ToolButton {
                     id: perRowButton
 
+                    // (one of the bar's small buttons)
+                    implicitWidth: root.barSmallWidth
+                    implicitHeight: root.barButtonHeight
+
                     BarOutline { barHeight: root.barButtonHeight }
                     BarDragArea { key: "perRow"; bar: topBar }
 
                     // a category's grid (or a movie collection's), or a page of episodes
-                    readonly property bool shows: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null && !root.youTubeShown)
+                    readonly property bool shows: root.collectionShown || (root.currentTitle === null && root.currentCategory !== null && !root.categoryFoldersShown)
                     readonly property bool episodes: root.currentTitle !== null && !root.seasonFoldersShown && !root.collectionShown
                     readonly property bool folders: root.folderPageShown
                     readonly property string name: folders ? "Folder size"
                                                            : episodes ? "Episodes per row" : (root.moviesShown ? "Movies per row" : "Shows per row")
 
-                    visible: shows || episodes || folders
+                    // (the page of the movies' folders has the box with 4 and 5 in its place)
+                    visible: (shows || episodes || folders) && !root.movieFoldersShown
                     // (no text of its own: the style would draw it, cut short, under the grid)
                     Accessible.name: name
                     checked: perRowPanel.visible
@@ -2242,20 +2943,22 @@ Item {
                     onNameChanged: perRowPanel.close()
 
                     // a plain grid, drawn here so it looks the same with any icon theme
+                    // (as wide as the icons on the bar's other small buttons)
                     contentItem: Item {
-                        implicitWidth: Math.round(Kirigami.Units.iconSizes.smallMedium * root.barZoom)
-                        implicitHeight: implicitWidth
+                        id: perRowIcon
+
+                        readonly property real size: Tuning.values.gearSize * 0.8 * root.barZoom
 
                         Grid {
                             anchors.centerIn: parent
                             columns: 3
-                            spacing: Math.round(2 * root.barZoom)
+                            spacing: Math.round(perRowIcon.size * 0.1)
 
                             Repeater {
                                 model: 9
 
                                 Rectangle {
-                                    width: Math.round(4 * root.barZoom)
+                                    width: Math.round(perRowIcon.size * 0.265)
                                     height: width
                                     radius: root.barZoom
                                     // Gallery Dark: "buttons active", white on hover
@@ -2503,7 +3206,21 @@ Item {
                     value: root.seasonLayout.columns
                     onChosen: count => root.setSeasonLayout("columns", count)
                     compact: libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 64
-                    visible: root.folderPageShown
+                    visible: root.folderPageShown && !root.movieFoldersShown
+                }
+
+                // the same for the folders of the movies, in the place of the button before it
+                ColumnsToggle {
+                    id: movieColumnsToggle
+
+                    zoom: root.barZoom
+
+                    value: root.seasonLayout.columns
+                    onChosen: count => root.setSeasonLayout("columns", count)
+                    // (the arrows beside the name stay where they are: without its name where it has no room)
+                    compact: columnsToggle.compact || !topBar.longFits
+                    readonly property real fullWidth: columnsToggle.compact ? width : widthWith(true)
+                    visible: root.movieFoldersShown
                 }
 
                 // The look of the season folders: two joined boxes, Plain and Labelled ("SE 01").
@@ -2600,6 +3317,16 @@ Item {
                 }
 
                 BarDragArea {
+                    anchors.fill: movieColumnsToggle
+                    visible: movieColumnsToggle.visible
+                    z: 1
+                    key: "perRow"
+                    bar: topBar
+                    isButton: false
+                    passClicks: true
+                }
+
+                BarDragArea {
                     anchors.fill: tabLabelBox
                     visible: tabLabelBox.visible
                     z: 1
@@ -2650,6 +3377,7 @@ Item {
 
                     text: root.currentCategory ? Shop.findLabel(root.currentCategory.name, root.moviesShown) : ""
                     visible: root.getMoreShown
+                    width: sectionSizes.moreWidth
                     onClicked: getMoreDialog.openFor(root.currentCategory.name, root.moviesShown, getMoreButton)
 
                     ToolTip.text: "Find more for this category on Blu-ray"
@@ -2713,7 +3441,7 @@ Item {
                     ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
-                // "Getting your movies in": what turning discs into files needs
+                // "Getting your shows & movies in": what turning discs into files needs
                 ToolButton {
                     id: moviesInButton
 
@@ -2730,11 +3458,12 @@ Item {
 
                     icon.name: "help-about"
                     display: AbstractButton.IconOnly
-                    text: "Getting your movies in"
+                    // ("&&" is a plain "&" on a button)
+                    text: "Getting your shows && movies in"
                     visible: root.homeShown
                     onClicked: moviesInDialog.open()
 
-                    ToolTip.text: text
+                    ToolTip.text: moviesInDialog.title
                     ToolTip.visible: hovered && !topBar.dragging
                     ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
@@ -2914,7 +3643,7 @@ Item {
                 blocks: [
                     { key: "back", items: [backButton], shrinks: true },
                     { key: "title", items: [barTitle], wide: true, text: barTitle, centres: true },
-                    { key: "perRow", items: [perRowButton] },
+                    { key: "perRow", items: [perRowButton, movieColumnsToggle], long: movieColumnsToggle },
                     { key: "columns", items: [columnsToggle] },
                     { key: "tabLabel", items: [tabLabelBox] },
                     { key: "brush", items: [eleganceButton, elegancePageName] },
@@ -2943,6 +3672,14 @@ Item {
                 // (the slots the bar had before, twice as wide, and the order before that)
                 older: LibrarySettings.topBarSlots
                 legacy: LibrarySettings.topBarOrder
+                pages: sectionSizes.pages
+                page: root.sectionArrowsShown ? root.currentCategoryPath : ""
+                hold: pageFade.turning
+                arrowsSaved: LibrarySettings.sectionArrowSpread
+                onArrowsMoved: text => {
+                    LibrarySettings.sectionArrowSpread = text
+                    LibrarySettings.save()
+                }
                 onChanged: spots => {
                     LibrarySettings.topBarFineSlots = spots
                     if (spots === "") {
@@ -3066,13 +3803,7 @@ Item {
                         property int tileWidth: categoriesFlow.tileWidth
 
                         function open() : void {
-                            if (root.navigationAllowed()) {
-                                const path = modelData.path
-                                pageFade.turn(() => {
-                                    root.currentGenrePath = ""
-                                    root.currentCategoryPath = path
-                                })
-                            }
+                            root.openSection(modelData)
                         }
 
                         width: tileWidth
@@ -3189,7 +3920,7 @@ Item {
         ScrollView {
             id: categoryView
 
-            visible: root.currentTitle === null && root.currentCategory !== null && !root.youTubeShown
+            visible: root.currentTitle === null && root.currentCategory !== null && !root.categoryFoldersShown
             contentWidth: availableWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -3197,19 +3928,22 @@ Item {
             Grid {
                 id: showsGrid
 
+                // (movies: between the curtains)
+                readonly property bool inside: root.moviesShown && root.moviePosterMargin > 0
+                readonly property real sideMargin: inside ? root.moviePosterSide(columns) : Tuning.values.gridSideMargin
                 // room for the posters between the side margins
                 readonly property real innerWidth: categoryView.availableWidth - Tuning.values.gridSideMargin * 2
                 // "Shows per row" chosen: the posters scale to fill the width; else they keep
                 // their size and as many as fit go in a row
-                readonly property int posterWidth: Tuning.showsPerRow > 0
+                readonly property int posterWidth: inside ? root.moviePosterWidth(columns) : Tuning.showsPerRow > 0
                     ? Math.max(40, Math.floor((innerWidth - (Tuning.showsPerRow - 1) * columnSpacing) / Tuning.showsPerRow))
                     : Kirigami.Units.gridUnit * 9
 
                 width: categoryView.availableWidth
                 topPadding: Kirigami.Units.largeSpacing
                 bottomPadding: Kirigami.Units.largeSpacing
-                leftPadding: Tuning.values.gridSideMargin
-                rightPadding: Tuning.values.gridSideMargin
+                leftPadding: sideMargin
+                rightPadding: sideMargin
                 columnSpacing: Tuning.values.gridGapX
                 rowSpacing: Tuning.rowGap(Tuning.showsRowSpacing, Tuning.values.gridGapY)
                 columns: Tuning.showsPerRow > 0
@@ -3217,7 +3951,7 @@ Item {
                          : Math.max(1, Math.floor((innerWidth + columnSpacing) / (posterWidth + columnSpacing)))
 
                 Repeater {
-                    model: root.youTubeShown ? [] : root.gridTitles
+                    model: root.categoryFoldersShown ? [] : root.gridTitles
 
                     // a show or a movie as its poster; a genre or a collection of movies as a folder
                     Item {
@@ -3324,13 +4058,15 @@ Item {
 
                 readonly property real innerWidth: collectionView.availableWidth - Tuning.values.gridSideMargin * 2
                 readonly property int perRow: Math.max(1, Tuning.showsPerRow)
-                readonly property int posterWidth: Math.max(40, Math.floor((innerWidth - (perRow - 1) * columnSpacing) / perRow))
+                readonly property int posterWidth: root.moviePosterMargin > 0 ? root.moviePosterWidth(perRow)
+                                                 : Math.max(40, Math.floor((innerWidth - (perRow - 1) * columnSpacing) / perRow))
+                readonly property real sideMargin: root.moviePosterMargin > 0 ? root.moviePosterSide(perRow) : Tuning.values.gridSideMargin
 
                 width: collectionView.availableWidth
                 topPadding: Kirigami.Units.largeSpacing
                 bottomPadding: Kirigami.Units.largeSpacing
-                leftPadding: Tuning.values.gridSideMargin
-                rightPadding: Tuning.values.gridSideMargin
+                leftPadding: sideMargin
+                rightPadding: sideMargin
                 columnSpacing: Tuning.values.gridGapX
                 rowSpacing: Tuning.rowGap(Tuning.showsRowSpacing, Tuning.values.gridGapY)
                 columns: perRow
@@ -3386,26 +4122,29 @@ Item {
             Item {
                 id: seasonsGrid
 
-                // (or the folders of the YouTube videos: they are in the order of the drive and stay there)
-                readonly property var seasons: root.youTubeShown ? root.gridTitles
+                // (or the folders of a category, as the YouTube videos: they are in the order of the drive and stay there)
+                readonly property var seasons: root.categoryFoldersShown ? root.gridTitles
                                              : root.seasonFoldersShown && root.currentTitle ? root.currentTitle.seasons : []
                 // { icon, tab } of one of them
                 function pictureOf(folder: var) : var {
-                    if (!root.youTubeShown) {
+                    if (!root.categoryFoldersShown) {
                         return root.seasonPicture(folder)
+                    }
+                    if (root.movieFoldersShown) {
+                        return {icon: folder.icon ?? "", tab: {}}
                     }
                     // (a video that is in no folder has the plain folder)
                     return {icon: folder.isMovie ? "" : library.folderIcon(folder.path), tab: {}}
                 }
-                // The page of the YouTube folders and that of a show's seasons are the same view:
+                // The page of a category's folders and that of a show's seasons are the same view:
                 // a show starts at its top, and back on the other page it is where it was.
-                property real youTubeY: 0
+                property real categoryY: 0
                 Connections {
                     target: root
-                    function onYouTubeShownChanged() {
+                    function onCategoryFoldersShownChanged() {
                         const page = seasonFoldersView.contentItem
-                        if (root.youTubeShown) {
-                            Qt.callLater(() => page.contentY = Math.min(seasonsGrid.youTubeY, Math.max(0, seasonsGrid.height - page.height)))
+                        if (root.categoryFoldersShown) {
+                            Qt.callLater(() => page.contentY = Math.min(seasonsGrid.categoryY, Math.max(0, seasonsGrid.height - page.height)))
                         } else {
                             page.contentY = 0
                         }
@@ -3437,20 +4176,27 @@ Item {
                 readonly property real curtainNormal: backdrop.style === "theater" ? backdrop.curtainWidth : 0
                 readonly property real curtainSmallest: Math.min(curtainNormal, Math.max(root.curtainLeast, curtainNormal - root.curtainPullLimit))
                 // what the columns need besides the folders themselves
-                readonly property real besides: root.loneSpotEdgeInset * 2 + (root.loneSpotColumns - 1) * root.loneSpotMinGapX
-                readonly property real largestWidth: (root.width - curtainSmallest * 2 - besides) / root.loneSpotColumns
+                function besidesFor(columns: int) : real {
+                    return root.loneSpotEdgeInset * 2 + (columns - 1) * root.loneSpotMinGapX
+                }
+                readonly property real besides: besidesFor(root.loneSpotColumns)
                 // (the curtains stay where they are: a size that is too large for the room
                 // between them is as large as fits there)
                 readonly property real curtainShown: root.seasonCurtain
-                readonly property int tileWidth: Math.max(28, Math.min(Math.floor(largestWidth * Tuning.seasonFolderShare(root.seasonLayout.size)),
-                                                                       Math.floor((root.width - curtainShown * 2 - besides) / root.loneSpotColumns)))
+                function tileWidthFor(columns: int, size: int) : int {
+                    const besides = besidesFor(columns)
+                    const largest = (root.width - curtainSmallest * 2 - besides) / columns
+                    return Math.max(28, Math.min(Math.floor(largest * Tuning.seasonFolderShare(size)),
+                                                 Math.floor((root.width - curtainShown * 2 - besides) / columns)))
+                }
+                readonly property int tileWidth: tileWidthFor(root.loneSpotColumns, root.seasonLayout.size)
                 // the room between the rows grows and shrinks with the folders
                 readonly property real rowGap: Math.max(root.loneSpotRowGap, Math.round(tileWidth * 0.14))
 
                 Binding {
                     target: backdrop
                     property: "pullBack"
-                    value: root.folderPageShown ? seasonsGrid.curtainNormal - seasonsGrid.curtainShown : 0
+                    value: root.folderPageShown || (root.moviePostersShown && root.detailMovie === null) ? seasonsGrid.curtainNormal - seasonsGrid.curtainShown : 0
                 }
                 // height of a season tile (a folder is as high as it is wide)
                 readonly property real tileHeight: tileWidth + textHeight
@@ -3469,7 +4215,7 @@ Item {
                 }
 
                 // the spot of each season (spots are numbered row by row from the top left)
-                readonly property var spots: root.youTubeShown ? seasons.map((_, index) => index) : root.seasonFoldersShown ? tileSpots.spotsFor(root.currentTitle) : []
+                readonly property var spots: root.categoryFoldersShown ? seasons.map((_, index) => index) : root.seasonFoldersShown ? tileSpots.spotsFor(root.currentTitle) : []
                 // rows of spots: those of a page, more for a show with more seasons than fit on it
                 readonly property int rows: Math.max(root.loneSpotRows, Math.ceil(Math.max(seasons.length, Math.max(...spots, 0) + 1) / root.loneSpotColumns))
                 readonly property int spotCount: root.loneSpotColumns * rows
@@ -3616,7 +4362,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.RightButton
-                    enabled: !root.youTubeShown
+                    enabled: !root.categoryFoldersShown
                     onClicked: rowMenu.popup()
                 }
 
@@ -3696,8 +4442,11 @@ Item {
 
                         icon: shownPicture.icon
                         // (a show among the YouTube videos knows its number, a season has its episodes)
-                        episodeCount: modelData.episodeCount ?? modelData.episodes?.length ?? 0
-                        playing: root.youTubeShown ? root.nowPlayingLit[modelData.path] === true
+                        // (a genre or a collection its movies)
+                        readonly property int movieCount: !root.movieFoldersShown ? 0 : modelData.movieCount ?? modelData.movies?.length ?? 0
+                        episodeCount: root.movieFoldersShown ? movieCount : modelData.episodeCount ?? modelData.episodes?.length ?? 0
+                        countText: !root.movieFoldersShown ? "" : movieCount === 1 ? "1 movie" : "%1 movies".arg(movieCount)
+                        playing: root.categoryFoldersShown ? root.nowPlayingLit[modelData.path] === true
                                : root.currentTitle !== null && root.nowPlayingLit[root.currentTitle.path + "#" + index] === true
                         tabLabel: root.hasTabLabels(root.currentTitle) ? root.tabLabelOf(modelData) : ""
                         // the colour the preset in use gives its labels
@@ -3705,7 +4454,7 @@ Item {
                                        ? PresetStore.labelColorFor(root.currentTitle.path) : "gold"
                         tab: shownPicture.tab
 
-                        draggable: !root.youTubeShown
+                        draggable: !root.categoryFoldersShown
                         onDragStarted: {
                             seasonsGrid.settling = false
                             seasonsGrid.dragStart = Qt.point(seasonTile.x, seasonTile.y)
@@ -3723,8 +4472,8 @@ Item {
                         onDragEnded: seasonsGrid.drop(seasonTile.index, seasonsGrid.nearestSpot)
 
                         onActivated: {
-                            if (root.youTubeShown) {
-                                seasonsGrid.youTubeY = seasonFoldersView.contentItem.contentY
+                            if (root.categoryFoldersShown) {
+                                seasonsGrid.categoryY = seasonFoldersView.contentItem.contentY
                                 root.openTitle(seasonTile.modelData)
                             } else if (root.navigationAllowed()) {
                                 const index = seasonTile.index
@@ -3732,11 +4481,11 @@ Item {
                             }
                         }
                         onContextMenuRequested: {
-                            tileMenu.item = root.youTubeShown ? {
+                            tileMenu.item = root.categoryFoldersShown ? {
                                 path: seasonTile.modelData.path,
                                 name: seasonTile.name,
                                 poster: false,
-                                kind: "Show",
+                                kind: !root.movieFoldersShown ? "Show" : seasonTile.modelData.genre ? "Genre folder" : "Movie collection",
                                 where: root.whereText(),
                             } : {
                                 path: root.seasonKey(root.currentTitle, seasonTile.modelData),
@@ -4597,6 +5346,21 @@ Item {
 
         // the section whose name was right-clicked ("anime"), "" anywhere else on the bar
         property string section: ""
+        // an arrow beside a section's name was
+        property bool onArrow: false
+
+        MenuItem {
+            text: "Reset arrow position"
+            visible: barMenu.onArrow
+            height: visible ? implicitHeight : 0
+            enabled: topBar.arrowDistance > 0
+            onTriggered: topBar.resetArrows()
+        }
+
+        MenuSeparator {
+            visible: barMenu.onArrow
+            height: visible ? implicitHeight : 0
+        }
 
         // that section's name in its own font (ticked) or in the normal one; each section its own
         MenuItem {

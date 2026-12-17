@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Zenith Labs
+SPDX-License-Identifier: CC0-1.0
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <g fill="none" stroke="#f4f4f2" stroke-width="2">
+    <!-- the square, open at its top right corner -->
+    <path d="M7 4 H2 V14 H12 V9"/>
+    <!-- the arrow out of it -->
+    <path d="M9 2 H14 V7"/>
+    <path d="M13.6 2.4 L6.5 9.5" stroke-width="1.7"/>
+  </g>
+</svg>

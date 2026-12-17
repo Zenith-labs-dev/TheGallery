@@ -23,6 +23,8 @@ qt_add_qml_module(library
     RESOURCES
         # the paintbrush of the "Presets" button
         icons/presets-brush.svg
+        # "opens in the browser", on the link to MakeMKV's website
+        icons/open-in-browser.svg
         # Patreon's own logo, unchanged (see its .license), on the Patreon button
         icons/patreon-lockup-horizontal-black.svg
         icons/example-preset/show.png
@@ -48,6 +50,10 @@ qt_add_qml_module(library
         fonts/Anton-OFL.txt
         fonts/LeagueGothic-VariableFont.ttf
         fonts/LeagueGothic-OFL.txt
+        fonts/Cinzel-VariableFont.ttf
+        fonts/Cinzel-OFL.txt
+        fonts/MarcellusSC-Regular.ttf
+        fonts/MarcellusSC-OFL.txt
     QML_FILES
         Backdrop.qml
         BarDragArea.qml
@@ -76,6 +82,7 @@ qt_add_qml_module(library
         FolderKindDialog.qml
         MovieDetailPage.qml
         PageFade.qml
+        SectionPreload.qml
         SkippedNote.qml
         HoverOutline.qml
         BarButton.qml

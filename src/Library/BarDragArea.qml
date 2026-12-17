@@ -39,7 +39,9 @@ MouseArea {
         root.look(false)
         root.held = true
         root.dragged = true
-        root.bar.begin(root.key, root.pressX)
+        // (from the left end of what is dragged: this can lie over it, beside it in the bar, and
+        // then its parent is the bar)
+        root.bar.begin(root.key, root.mapToItem(root.anchors.fill, root.pressX, 0).x)
         root.bar.move(root.inRow(root.mouseX))
     }
 

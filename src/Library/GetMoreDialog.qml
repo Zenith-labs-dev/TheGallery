@@ -242,7 +242,7 @@ Dialog {
             ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
-        // the drive that reads the discs: the same search as in "Getting your movies in"
+        // the drive that reads the discs: the same search as in "Getting your shows & movies in"
         Button {
             text: "Get a Blu-ray drive"
             icon.name: "media-optical"
@@ -255,7 +255,20 @@ Dialog {
         }
 
         Button {
-            text: "Getting your movies in"
+            id: moviesInButton
+
+            // (the first "&" is before its keyboard letter, the style shows the second as it is)
+            text: "G&etting your shows & movies in"
+            // (the style counts that one twice in its width, which would push the icon out of line)
+            Layout.preferredWidth: implicitWidth - ampersand.advanceWidth
+
+            TextMetrics {
+                id: ampersand
+
+                font: moviesInButton.font
+                text: "&"
+            }
+
             icon.name: "help-about"
             flat: true
             onClicked: {

@@ -17,6 +17,77 @@ import org.kde.kirigami as Kirigami
 QtObject {
     id: root
 
+    // WHICH SECTION NAMES GET WHICH LETTERING: add more names here.
+    // A section's whole name has to be one of these (never just a word in it: "Documentaries",
+    // "Music Videos" and "Home Movies" are in none, and stay in the normal font). These all count
+    // as the same, so one of them is enough:
+    //   - capitals or not, accents or not, one or several ("Film", "films")
+    //   - spaces, hyphens, underscores, dots, other punctuation, "&" and "and", or nothing at all
+    //     between the words ("Live Action", "live-action", "LiveAction")
+    //   - a "my" or "the" before it, a number before or after it ("01 Anime", "Movies (2)")
+    // A name that is in the lists of two styles gets neither.
+    readonly property var sectionNames: ({
+        "anime": [
+            "anime", "anime series", "anime shows", "anime tv", "japanese animation", "japanimation",
+            "dubbed anime", "anime dubbed", "anime dub", "subbed anime", "anime subbed", "anime sub",
+            "anime tv shows", "anime tv series", "anime episodes", "japanese anime",
+        ],
+        "cartoons": [
+            "cartoons", "toons", "animated shows", "animated series", "animated tv", "animation",
+            "kids shows", "kids tv", "childrens shows", "childrens tv", "saturday morning cartoons",
+            "adult animation", "adult cartoons",
+            "animated tv shows", "animated tv series", "animated cartoons", "cartoon shows", "cartoon series",
+            "kids cartoons", "kids tv shows", "childrens cartoons", "childrens tv shows", "classic cartoons",
+        ],
+        "live action": [
+            "live action", "live action shows", "live action series", "tv shows", "tv", "tv series",
+            "television", "television shows", "shows", "series", "sitcoms", "dramas", "tv dramas",
+            "live action tv", "live action tv shows", "live action tv series", "live action television",
+            "live action television shows", "live action television series", "television series",
+            "tv programs", "tv programmes", "tv sitcoms", "drama series",
+        ],
+        "movies": [
+            "movies", "films", "cinema", "feature films", "features", "motion pictures", "flicks",
+            "blu-rays", "dvds", "dvd movies",
+            "anime movies", "anime films",
+            "animated movies", "animated films", "kids movies", "kids films", "childrens movies",
+            "childrens films", "family movies", "family films", "live action movies", "live action films",
+            "blu-ray movies",
+        ],
+        "youtube videos": [
+            "youtube videos", "youtube", "youtube downloads", "yt", "yt videos",
+            "youtube vids", "youtube clips", "youtube channels", "yt vids", "yt downloads", "yt channels",
+        ],
+    })
+    // (each of those names, made plain, with its section's key; "": in two sections' lists)
+    readonly property var sectionOfName: {
+        const found = new Map()
+        for (const key in root.sectionNames) {
+            for (const name of root.sectionNames[key]) {
+                const plain = root.plainName(name)
+                found.set(plain, !found.has(plain) || found.get(plain) === key ? key : "")
+            }
+        }
+        return found
+    }
+
+    // A section's name as it is looked up: without all that makes no difference (see above).
+    function plainName(name: string) : string {
+        const words = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                          // ("children's": one word)
+                          .replace(/['\u2018\u2019\u02bc`]/g, "")
+                          .replace(/[\s!-\/:-@\[-`{-~\u00a0-\u00bf\u2000-\u206f\u3000-\u303f]+/g, " ")
+                          .split(" ").filter(word => word !== "" && word !== "and")
+        const isNumber = word => /^[0-9]+$/.test(word)
+        while (words.length > 1 && (isNumber(words[0]) || words[0] === "my" || words[0] === "the")) {
+            words.shift()
+        }
+        while (words.length > 1 && isNumber(words[words.length - 1])) {
+            words.pop()
+        }
+        return words.map(word => word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word).join("")
+    }
+
     readonly property FontLoader bangers: FontLoader { source: Qt.resolvedUrl("fonts/Bangers-Regular.ttf") }
     readonly property FontLoader luckiestGuy: FontLoader { source: Qt.resolvedUrl("fonts/LuckiestGuy-Regular.ttf") }
     readonly property FontLoader bebasNeue: FontLoader { source: Qt.resolvedUrl("fonts/BebasNeue-Regular.ttf") }
@@ -30,6 +101,9 @@ QtObject {
     // (tall condensed heavy fonts, for Movies' red poster letters)
     readonly property FontLoader anton: FontLoader { source: Qt.resolvedUrl("fonts/Anton-Regular.ttf") }
     readonly property FontLoader leagueGothic: FontLoader { source: Qt.resolvedUrl("fonts/LeagueGothic-VariableFont.ttf") }
+    // (elegant serif capitals, for the Library's name engraved in a brass plaque)
+    readonly property FontLoader cinzel: FontLoader { source: Qt.resolvedUrl("fonts/Cinzel-VariableFont.ttf") }
+    readonly property FontLoader marcellusSC: FontLoader { source: Qt.resolvedUrl("fonts/MarcellusSC-Regular.ttf") }
 
     // (to measure how tall the capitals of a font are, next to the normal font's: each font
     // measured by its own, so that nothing is changed while a name's size is worked out)
@@ -125,6 +199,40 @@ QtObject {
         shadowOffset: [0.02, 0.03], shadowBlur: 0.06, shadowOpacity: 0.85,
     })
     readonly property string liveActionStyle: "bebas"
+    // The Library's name (on the home page), engraved in a small brass plaque: its looks, by name,
+    // the one shown is libraryStyle. engraved: its letters cut into the plaque, fillTop to
+    // fillBottom, with a light lip of lip (a part of the name's size) in lipColour along the
+    // cuts' lower edges and a dark shadow of cutShadow in cutShadowColour inside their upper ones.
+    // plaque: the plate behind it (see brassPlaque).
+    // A style with no lettering is plain: the name as it normally is (the normal colour, size and
+    // place), only in its own font, its capitals as tall as the normal font's.
+    readonly property var libraryStyles: ({
+        // (engraved in a brass plaque, in Marcellus SC)
+        "brass": { metrics: root.marcellusSCMetrics, optical: 1.456, colour: "#3b2a14", lettering: root.plaqueLettering },
+        // (plain, in an elegant serif: Marcellus SC, or Cinzel semibold)
+        "marcellus": { metrics: root.marcellusSCMetrics, optical: 1.0 },
+        "cinzel": { metrics: root.cinzelMetrics, optical: 1.0 },
+    })
+    readonly property var plaqueLettering: ({
+        capitals: true, fillTop: "#3b2a14", fillBottom: "#3b2a14", inner: 0, innerColour: "transparent",
+        outer: 0, outerColour: "transparent", gap: 0.1, upright: 0, snap: true, halftone: false,
+        shadowOpacity: 0,
+        engraved: true, lip: 0.03, lipColour: "#e8d3a0", cutShadow: 0.04, cutShadowColour: "#1f1509",
+        plaque: root.brassPlaque,
+    })
+    // the plaque: a plate around the name, padX and padY (parts of its letters' height) further
+    // out than them, corners rounded by radius, a bevel that wide (light on its top and left, dark
+    // on its bottom and right), its face brass (mid, with a soft diagonal sheen towards light that
+    // strong) with a brushed grain across it that strong; screws in its corners from a header
+    // zoom of screwsMinZoom; a soft shadow under it (shadowOffset down, shadowBlur soft,
+    // shadowOpacity dark). Sizes are parts of the letters' height.
+    readonly property var brassPlaque: ({
+        mid: "#b08d57", light: "#d9be84", dark: "#7a5e32",
+        padX: 0.75, padY: 0.45, radius: 0.1, bevel: 0.06, sheen: 0.35, grain: 0.045,
+        screws: true, screwsMinZoom: 1.75, screwColour: "#5a4423",
+        shadowOffset: 0.08, shadowBlur: 0.25, shadowOpacity: 0.65,
+    })
+    readonly property string libraryStyle: "cinzel"
     readonly property var sections: ({
         "anime": root.animeStyles[root.animeStyle],
         // (yellow letters with a thick dark red outline)
@@ -145,6 +253,8 @@ QtObject {
     readonly property Metrics shojumaruMetrics: Metrics { loader: root.shojumaru }
     readonly property Metrics antonMetrics: Metrics { loader: root.anton }
     readonly property Metrics leagueGothicMetrics: Metrics { loader: root.leagueGothic }
+    readonly property Metrics cinzelMetrics: Metrics { loader: root.cinzel; weight: 600 }
+    readonly property Metrics marcellusSCMetrics: Metrics { loader: root.marcellusSC }
 
     // the red of the box around "Tube" on the YouTube Videos page
     readonly property color tubeRed: "#ff0000"
@@ -152,10 +262,9 @@ QtObject {
     // { family, bold, axes, scale, lettering } for the section of that name, null for any other (or when its font
     // is missing). scale: what the size of the name is multiplied by, so that it looks as large as
     // a name in the normal font (these fonts run larger or smaller than it).
-    // the section's key ("anime"), "" for a name that is none of them
+    // the key of the style for a section of that name ("anime"; see sectionNames), "" for none
     function keyOf(name: string) : string {
-        const key = name.trim().toLowerCase()
-        return root.sections[key] !== undefined ? key : ""
+        return root.sectionOfName.get(root.plainName(name)) ?? ""
     }
 
     // the colour of the section's name in the top bar ("" for a name that is none of them)
@@ -165,7 +274,15 @@ QtObject {
     }
 
     function of(name: string) : var {
-        const section = root.sections[name.trim().toLowerCase()]
+        return root.ofStyle(root.sections[root.keyOf(name)])
+    }
+
+    // the same for the Library's name on the home page
+    function ofLibrary() : var {
+        return root.ofStyle(root.libraryStyles[root.libraryStyle])
+    }
+
+    function ofStyle(section: var) : var {
         if (section === undefined || section.metrics.loader.status !== FontLoader.Ready || section.metrics.loader.name === "") {
             return null
         }
