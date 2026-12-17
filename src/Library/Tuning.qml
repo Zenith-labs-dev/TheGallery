@@ -67,10 +67,11 @@ QtObject {
         return saved >= 4 && saved <= 12 ? saved : root.defaultShowsPerRow
     }
 
-    // One setting for all episode pages: how many episode thumbnails per row (3 to 12), they
+    // One setting for the episode pages of a category: how many episode thumbnails per row (3 to 12), they
     // scale to fill the width. 5 until another number is picked.
     readonly property int episodesPerRow: {
-        const saved = root.overrides.episodesPerRow ?? 0
+        // (what was picked when it was one for all of them, until another is picked there)
+        const saved = root.overrides["episodesPerRow." + root.category] ?? root.overrides.episodesPerRow ?? 0
         return saved >= 3 && saved <= 12 ? saved : 5
     }
 
@@ -91,6 +92,9 @@ QtObject {
     function setRecord(key: string, value: var) : void {
         const values = {}
         values[key] = value
+        root.setRecords(values)
+    }
+    function setRecords(values: var) : void {
         root.overrides = store.saveValues(values)
     }
     // The size of a step as a share of the largest size (five folders across with the
@@ -102,7 +106,7 @@ QtObject {
     // "Row spacing": how far the rows of a grid are from each other, 12 notches from rows
     // touching to roomy. The 8th is the spacing a grid has by itself, and what every
     // grid has until another is picked. Kept as the size next to it is: per category for the
-    // posters ("rowSpacing.<category>"), one for all pages of episodes ("episodesRowSpacing"),
+    // posters ("rowSpacing.<category>"), and for its pages of episodes ("episodesRowSpacing.<category>"),
     // per show for its season folders (in its seasonLayout record, as rows4 / rows5).
     // What is saved is a step from -2 to 9 with 5 for the usual spacing: the slider had 9
     // notches at first (1 to 9), the tighter ones came later as 0, -1 and -2, so what was
@@ -119,7 +123,7 @@ QtObject {
     // (pages of episodes start two steps roomier than the other grids)
     readonly property int episodesRowSpacingDefault: 7
     readonly property int episodesRowSpacing: {
-        const saved = root.overrides.episodesRowSpacing
+        const saved = root.overrides["episodesRowSpacing." + root.category] ?? root.overrides.episodesRowSpacing
         return saved >= root.rowSpacingTightest && saved <= root.rowSpacingRoomiest ? saved : root.episodesRowSpacingDefault
     }
     // The gap between rows at a step, from the gap the grid has by itself. slack: how much

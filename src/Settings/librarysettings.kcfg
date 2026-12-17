@@ -78,7 +78,9 @@
     <entry name="DonationLink" type="String"></entry>
     <!-- the "Patreon" button of the Donate window: its address (https://); empty: the one in Links.qml, and no button while that is empty too -->
     <entry name="PatreonLink" type="String"></entry>
-    <!-- the order of the library's top bar, after its buttons were dragged (see TopBarLayout.qml); empty: the usual one -->
+    <!-- (the three for the top bar are for the home page; each section's own is in tuning.json, see
+         LibraryView.qml's barLayout)
+         the order of the library's top bar, after its buttons were dragged (see TopBarLayout.qml); empty: the usual one -->
     <entry name="TopBarOrder" type="String"></entry>
     <!-- where the things on the library's top bar are: "key:L3" (the fourth small slot from
          the left edge), "key:R0" (the first from the right edge), ...; empty: TopBarOrder -->

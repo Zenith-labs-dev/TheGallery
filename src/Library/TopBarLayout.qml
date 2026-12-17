@@ -19,7 +19,9 @@ import QtQuick.Effects
 // them. The page's name can also be in the very middle of the bar ("C"): its own middle on
 // the bar's, however long it is, and what is in its way keeps clear of it on its own side. A block dropped in the left half of the bar is
 // counted from the left edge, one in the right half from the right edge (so that those stay
-// against it, whatever the width of the window). The same spot on every page; where a block
+// against it, whatever the width of the window). Every section of the library has its own
+// layout (see own), the same on all of its pages, and so has the home page; only the page's name
+// and the arrows beside it are in one place for all the sections (see common). Where a block
 // is longer on a page than the room it has (a long name), those after it move along.
 //
 // A block's BarDragArea calls begin(), move() and end(). While it is dragged a picture of it
@@ -39,9 +41,8 @@ Item {
     // is; without it, all of them. wide: in whole wide slots. text: an item that is made as
     // wide as the slots, its text in the middle of them. passing: shown only now and then,
     // as while the library is scanned. shrinks: a wide button that can be just its icon.
-    // centres: it can be put in the middle of the bar. long: an item of it that is
-    // wider than a small button but has only the slots of one, so that nothing makes room for it
-    // in those; it has fullWidth, and is made shorter where longFits is false.) The block "spacer" (no items) is
+    // centres: it can be put in the middle of the bar. beside: until it is put elsewhere
+    // it is right after that block, at the same end.) The block "spacer" (no items) is
     // where the ones at the left end and the ones at the right end met in the order of older
     // versions. The text item of a block can be on two lines: it has oneLineWidth, twoLines
     // ({ at: where the line breaks, -1: nowhere; width }) and splitAt (set here). besideRoom: what is
@@ -65,12 +66,24 @@ Item {
     // Muon (its bar icons: 336 ms, t² (3 − 2t), which is this curve).
     readonly property int slideTime: 336
     readonly property var slideCurve: [1 / 3, 0, 2 / 3, 1, 1, 1]
-    // where the blocks were saved ("": as the slots or the order below, or as they are by default)
-    property string saved: ""
-    // the slots of the version before, twice as wide ("": none), taken over while nothing is saved
-    property string older: ""
-    // the order of an older version of the bar ("": none), taken over while nothing is saved
-    property string legacy: ""
+    // The layout of what is open: { key: the section ("": the home page), slots: where the blocks
+    // were saved ("": as in the next two, or as they are by default), older: the slots of an older
+    // version, twice as wide, order: the order of one older still, inside: the slots from which on
+    // a button is between an arrow and the name ("L14:R14"; "": as common has it) }
+    property var own: ({ key: "" })
+    // The layout ({ slots, older, order }) the place of the name and the arrows is worked out
+    // with, for all the sections: the one they were last dragged in. What is dragged in a section
+    // after that does not change it, so the arrows stay.
+    property var common: ({})
+    property string ownKey: ""
+    property string ownText: ""
+    property string commonText: ""
+    property var commonSpots: []
+    property var commonBounds: ({ L: 0, R: 0 })
+    // (the spots that are tried out now, instead of the ones of the page)
+    property var trial: null
+    // (the bar is so short of room that each block has no more slots than it needs)
+    property bool tight: false
     // blocks that had another key in an older order: { old: new }
     property var renamed: ({})
 
@@ -83,9 +96,10 @@ Item {
     property var spots: []
     readonly property string spotsText: root.textOf(root.spots)
     // nothing was saved, by this version or an older one
-    readonly property bool isDefault: root.saved === "" && root.older === "" && root.legacy === ""
-    // (an order, not spots yet: each block is put at the slot it takes at the first layout)
-    property bool fixPending: false
+    readonly property bool isDefault: !root.own.slots && !root.own.older && !root.own.order
+    // (an order as spots: each block at the slot it takes at the first layout; by the order)
+    property var measuredOrders: ({})
+    property bool measurePending: false
 
     // the key of the block that is dragged, "" when none is
     property string dragKey: ""
@@ -107,6 +121,9 @@ Item {
         return items.find(item => item.visible) ?? items[0]
     }
     property var startSpots: []
+    // (what was dragged belongs to this section; and its own spots, where it showed others: see adopt)
+    property string startKey: ""
+    property var startOwn: ({ spots: [], bounds: { L: 0, R: 0 } })
     // where everything was when the drag began, and the spots it would leave if let go now
     property var startPlaced: ({})
     property bool ready: false
@@ -115,8 +132,6 @@ Item {
     property var placed: ({})
     // how far they are drawn from the middle of their slots (see closeUp)
     property var closer: ({})
-    // the long item (see blocks) has room in its full width
-    property bool longFits: true
     // the bar has no room for all that is on it with the words of its buttons: those that can
     // be just their icon are (the blocks with shrinks: true)
     property bool crowded: false
@@ -149,8 +164,10 @@ Item {
     // (where its middle was at the last move: -1 none yet)
     property real lastCentre: -1
 
-    // a block was dropped at a new spot: to be saved
-    signal changed(string spots)
+    // a block was dropped at a new spot: to be saved for that section (all "": back to the default)
+    signal changed(string key, string spots, string inside)
+    // the name or the arrows were put elsewhere, for all sections: to be saved as common
+    signal commonMoved(string spots)
 
     // ---- the arrows beside the page's name ----
     // (besideRoom, besideHeight, lettersHalf and arrowGap of the name's text item.) Where they
@@ -165,6 +182,13 @@ Item {
     property var bounds: ({ L: 0, R: 0 })
     // (as they were put; where not all of the pages have room with those, others: see shareArrows)
     property var wantedBounds: ({ L: 0, R: 0 })
+    property var foundBounds: ({ L: 0, R: 0 })
+    // Where the name (with the arrows) is on all the pages that have them: { side, start, cells, x,
+    // width, spread }, null where the bar has no room for it. The buttons of a section never move
+    // it: where they would need that room, they make way (see placedAround).
+    property var anchor: null
+    // (they are shown elsewhere than in their own spots for that)
+    property bool adjusted: false
     // how far out they are on this page (in pixels), and are shown (on their way there, or dragged)
     property real spread: 0
     property real shownSpread: 0
@@ -230,6 +254,7 @@ Item {
             root.sharedFor = ""
             root.nameCell = -1
             root.nameOut = root.iconsOnly = false
+            root.anchor = null
             return
         }
         if (root.dragging || root.arrowsDragged) {
@@ -241,7 +266,7 @@ Item {
         const others = root.blocks.filter(other => other !== entry && !other.passing && pages[0].widths[other.key] === undefined)
                                   .map(other => other.shrinks ? other.items.some(item => item.visible) : root.contentWidth(other, false))
         const size = [root.row.width, root.zoom, root.cell, root.gap, name.besideRoom].join()
-        const what = JSON.stringify([size, root.spotsText, root.wantedBounds, root.arrowDistance, pages, others])
+        const what = JSON.stringify([size, root.textOf(root.commonSpots), root.commonBounds, root.arrowDistance, pages, others])
         if (what === root.sharedFor) {
             return
         }
@@ -253,6 +278,8 @@ Item {
         root.sharedSize = size
         root.nameCell = -1
         root.nameOut = root.iconsOnly = false
+        root.anchor = null
+        root.trial = root.commonSpots
 
         const widest = Math.ceil(Math.max(...pages.map(page => page.half)))
         const laidOut = Math.ceil(Math.max(...pages.map(page => page.text)) / 2)
@@ -260,7 +287,7 @@ Item {
             root.arrowBase = half + name.arrowGap
             root.nameSpan = 2 * ((half === widest ? Math.max(widest, laidOut) : half) + name.arrowGap + name.besideHeight)
         }
-        const centred = root.spots.some(spot => spot.key === entry.key && spot.side === "C")
+        const centred = root.commonSpots.some(spot => spot.key === entry.key && spot.side === "C")
         const wanted = Math.round(root.arrowDistance * root.zoom)
         const onAll = check => {
             const result = pages.every(page => {
@@ -274,14 +301,14 @@ Item {
         // room for: { spread, bounds }, or null. With the buttons inside of them that were put
         // there, or where that can't be with more or fewer (they stay in their order).
         const common = () => {
-            if (onAll(() => root.roomAt(wanted, root.wantedBounds))) {
-                return { spread: wanted, bounds: root.wantedBounds }
+            if (onAll(() => root.roomAt(wanted, root.commonBounds))) {
+                return { spread: wanted, bounds: root.commonBounds }
             }
             const own = {}
             const others = {}
             for (const side of ["L", "R"]) {
-                const cells = root.spots.filter(spot => spot.side === side).map(spot => spot.cell)
-                own[side] = [range(side, root.wantedBounds[side])]
+                const cells = root.commonSpots.filter(spot => spot.side === side).map(spot => spot.cell)
+                own[side] = [range(side, root.commonBounds[side])]
                 others[side] = () => [Math.max(-1, ...cells) + 1].concat(cells).filter((bound, index, all) => all.indexOf(bound) === index)
                                                                  .map(bound => range(side, bound))
             }
@@ -327,14 +354,21 @@ Item {
                 found = common()
                 return found !== null
             }
-            let cell = 0
+            const cells = []
             const fits = onAll(() => {
                 const result = root.placements(true, true, false, out)
-                cell = Math.max(cell, result.placed[entry.key].start)
+                cells.push(result.placed[entry.key].start)
                 return result.fits && (!centred || out || result.placed[entry.key].side === "C")
             })
-            root.nameCell = fits && (out || !centred) ? cell : -1
+            root.nameCell = fits && (out || !centred) ? Math.max(...cells) : -1
             root.nameOut = fits && out
+            if (root.nameCell >= 0 && !onAll(() => {
+                const result = root.placements(true, true, false, out)
+                return result.fits && result.placed[entry.key].start === root.nameCell
+            })) {
+                // (not all of them have room for it there: where it is in the one with the least)
+                root.nameCell = Math.min(...cells)
+            }
             return fits
         }
         // (in the middle, the names a little smaller if need be; or else beside it; or else they are
@@ -372,7 +406,7 @@ Item {
             found = null
             root.iconsOnly = false
         }
-        root.bounds = found !== null ? found.bounds : root.wantedBounds
+        root.foundBounds = found !== null ? found.bounds : root.commonBounds
         if (found !== null) {
             root.sharedSpread = found.spread
         } else if (wanted > 0 && (!centred || root.nameOut)) {
@@ -387,6 +421,15 @@ Item {
         } else {
             root.sharedSpread = wanted
         }
+        root.trial = null
+        if (way !== undefined) {
+            // (where the name is then, and with it the arrows: there on every page)
+            const cells = root.cellsOf(entry, false, true)
+            const side = centred && !root.nameOut ? "C" : root.nameOut ? "L" : root.commonSpots.find(spot => spot.key === entry.key).side
+            const span = side === "C" ? Math.ceil(root.nameSpan) : cells * root.pitch - root.gap
+            root.anchor = { side: side, start: side === "C" ? 0 : root.nameCell, cells: cells, width: span, spread: root.sharedSpread,
+                            x: side === "C" ? Math.round((root.row.width - span) / 2) : root.slotX(side, root.nameCell, cells) }
+        }
     }
 
     // whether the arrows can be that far out on a page, with the buttons from those slots on inside
@@ -399,7 +442,7 @@ Item {
     // the blocks of the two sides, and how many slots they take (without those shown for a while)
     function sideRuns() : var {
         const runs = { L: [], R: [] }
-        for (const spot of root.spots.filter(spot => spot.side !== "C")) {
+        for (const spot of (root.trial ?? root.spots).filter(spot => spot.side !== "C")) {
             const entry = root.block(spot.key)
             const cells = entry === undefined || entry.passing ? 0 : root.cellsOf(entry, false, true)
             if (cells > 0) {
@@ -448,23 +491,28 @@ Item {
             for (const run of runs[side]) {
                 const inner = run.cell >= bounds[side]
                 const start = inner ? run.cell : Math.max(run.cell, next)
+                const entry = root.block(run.key)
                 next = inner ? next : start + run.cells
                 sides[side][inner ? "inner" : "outer"].push({ key: run.key, start: start, cells: run.cells, free: inner,
-                                                              width: root.contentWidth(root.block(run.key), wrap) })
+                                                              // (a button that can be just its icon: as it is counted)
+                                                              width: entry.shrinks ? run.cells * root.pitch - root.gap : root.contentWidth(entry, wrap) })
             }
         }
         return sides
     }
 
     function arrowsText() : string {
-        return root.arrowDistance > 0 ? "%1:L%2:R%3".arg(root.arrowDistance.toFixed(3)).arg(root.wantedBounds.L).arg(root.wantedBounds.R) : ""
+        return root.arrowDistance > 0 ? "%1:L%2:R%3".arg(root.arrowDistance.toFixed(3)).arg(root.commonBounds.L).arg(root.commonBounds.R) : ""
+    }
+
+    function insideText() : string {
+        return root.arrowDistance > 0 ? "L%1:R%2".arg(root.wantedBounds.L).arg(root.wantedBounds.R) : ""
     }
 
     function loadArrows() : void {
         const match = /^(\d+(?:\.\d+)?):L(\d+):R(\d+)$/.exec(root.arrowsSaved)
         root.arrowDistance = match === null ? 0 : Number(match[1])
-        root.bounds = match === null ? { L: 0, R: 0 } : { L: Number(match[2]), R: Number(match[3]) }
-        root.wantedBounds = root.bounds
+        root.commonBounds = match === null ? { L: 0, R: 0 } : { L: Number(match[2]), R: Number(match[3]) }
     }
 
     // the distance wanted now, in pixels (a button that is dragged does not move them)
@@ -482,8 +530,8 @@ Item {
         const name = root.nameItem
         const c = spot.x + spot.width / 2
         const base = root.arrowBase
-        const core = root.sim !== null ? Math.min(root.sim.text / 2, base - name.arrowGap)
-                                       : (root.naturalWidth(root.blocks.find(entry => entry.centres), name, wrap) - name.besideRoom) / 2
+        const core = Math.min(base - name.arrowGap, root.sim !== null ? root.sim.text / 2
+                              : (root.naturalWidth(root.blocks.find(entry => entry.centres), name, wrap) - name.besideRoom) / 2)
         return { c: c, base: base, size: name.besideHeight, core: core,
                  most: Math.max(0, Math.floor(Math.min(c, root.row.width - c) - base - name.besideHeight)) }
     }
@@ -637,6 +685,7 @@ Item {
                 return
             }
             spreadGlide.stop()
+            root.adopt()
             root.startSpots = root.spots.slice()
             root.startBounds = root.bounds
             root.startPlaced = root.placed
@@ -741,20 +790,21 @@ Item {
             const spots = root.textOf(root.startSpots)
             if (root.liveSpread !== root.startSpread || root.spotsText !== spots) {
                 root.arrowDistance = root.liveSpread / root.zoom
-                root.wantedBounds = root.bounds
+                root.wantedBounds = root.commonBounds = root.bounds
+                root.commonSpots = root.spots
             } else {
-                root.bounds = root.startBounds
+                root.spots = root.startOwn.spots
+                root.bounds = root.startOwn.bounds
             }
+            const moved = root.commonSpots === root.spots
             // (they glide to where they go, if that is not where they were let go)
             root.sliding = true
             slideEnd.restart()
             root.arrowsDragged = false
             root.relayout()
-            if (root.spotsText !== spots) {
-                root.changed(root.spotsText)
-            }
-            if (root.arrowsText() !== root.arrowsSaved) {
-                root.arrowsMoved(root.arrowsText())
+            if (moved) {
+                // (the other sections keep theirs)
+                root.save(root.startKey, root.spotsText, root.insideText(), true, root.arrowsText())
             }
         }
 
@@ -765,8 +815,8 @@ Item {
             root.sliding = true
             slideEnd.restart()
             root.arrowsDragged = false
-            root.spots = root.startSpots
-            root.bounds = root.startBounds
+            root.spots = root.startOwn.spots
+            root.bounds = root.startOwn.bounds
             root.relayout()
         }
     }
@@ -843,7 +893,8 @@ Item {
             if (key === "spacer" || spots.some(spot => spot.key === key)) {
                 return
             }
-            const side = byDefault.find(spot => spot.key === key).side
+            const beside = root.block(key).beside
+            const side = (beside && spots.find(spot => spot.key === beside && spot.side !== "C") || byDefault.find(spot => spot.key === key)).side
             const before = spots.findIndex(spot => spot.key === root.defaultOrder[index - 1] && spot.side === side)
             const spot = { key: key, side: side, cell: before < 0 ? 0 : spots[before].cell }
             if (before < 0) {
@@ -861,17 +912,62 @@ Item {
         return spots
     }
 
-    function load() : void {
-        if (root.saved !== "") {
-            root.spots = root.parseSpots(root.saved, 1)
-        } else if (root.older !== "") {
-            // (each of those slots is two of these: everything stays where it was)
-            root.spots = root.parseSpots(root.older, 2)
-        } else {
-            root.spots = root.fromOrder(root.parseOrder(root.legacy))
-            root.fixPending = true
+    // the spots of a layout ({ slots, older, order })
+    function spotsOf(layout: var) : var {
+        if (layout.slots) {
+            return root.parseSpots(layout.slots, 1)
         }
-        root.relayout()
+        // (each of those slots is two of these: everything stays where it was)
+        return layout.older ? root.parseSpots(layout.older, 2) : root.measured(layout.order ?? "")
+    }
+
+    // ... of an order ("": the default one), measured once: the same on every page after that
+    function measured(order: string) : var {
+        if (root.measuredOrders[order] === undefined) {
+            const spots = root.fromOrder(root.parseOrder(order))
+            if (root.row === null || root.row.width <= 0 || root.cell <= 0) {
+                root.measurePending = true
+                return spots
+            }
+            root.trial = spots
+            root.measuredOrders[order] = root.fixedSpots(spots, root.placements(true, false, false, false).placed)
+            root.trial = null
+        }
+        return root.measuredOrders[order]
+    }
+
+    // the spots with the page's name where it is in all the sections
+    function withName(spots: var) : var {
+        const key = root.blocks.find(entry => entry.centres)?.key ?? ""
+        const there = root.commonSpots.find(spot => spot.key === key)
+        const own = spots.find(spot => spot.key === key)
+        if (there === undefined || (own !== undefined && own.side === there.side && own.cell === there.cell)) {
+            return spots
+        }
+        const result = spots.filter(spot => spot.key !== key)
+        let at = there.side === "C" ? 0 : result.findIndex(spot => spot.side === there.side && spot.cell >= there.cell)
+        if (at < 0) {
+            const last = result.map(spot => spot.side).lastIndexOf(there.side)
+            at = last < 0 ? (there.side === "L" ? 0 : result.length) : last + 1
+        }
+        result.splice(at, 0, there)
+        return result
+    }
+
+    function loadCommon() : void {
+        root.commonText = JSON.stringify(root.common)
+        root.commonSpots = root.spotsOf(root.common)
+        root.loadArrows()
+    }
+
+    function load() : void {
+        root.ownKey = root.own.key
+        root.ownText = JSON.stringify(root.own)
+        const spots = root.spotsOf(root.own)
+        root.spots = root.own.key !== "" ? root.withName(spots) : spots
+        const inside = /^L(\d+):R(\d+)$/.exec(root.own.inside ?? "")
+        root.wantedBounds = inside === null ? root.commonBounds : { L: Number(inside[1]), R: Number(inside[2]) }
+        root.bounds = root.wantedBounds
     }
 
     // The spots of an order (every block of a side at its edge, each right after the one
@@ -945,11 +1041,11 @@ Item {
         if (width <= 0) {
             return 0
         }
-        if (entry.long && entry.long.visible) {
-            return 2
-        }
         if (full && entry.shrinks) {
             return root.iconsOnly ? 2 : 4
+        }
+        if (root.tight && !(entry.centres && root.arrowsOn)) {
+            return Math.max(1, Math.ceil((width + root.gap) / root.pitch - 0.01))
         }
         // (a little slack: a small button is exactly one of these, a wide one two)
         const small = (width + root.gap) / (root.pitch * 2) - 0.01
@@ -971,7 +1067,167 @@ Item {
     // (uncentred: the name that is to be in the middle is with those from the left edge
     // instead, as near the middle as they leave room for: where the bar has no room for them
     // beside it, so that nothing is ever over it)
+    // With the arrows on the page the name stays at its anchor, whatever the others do.
     function placements(steady: bool, full: bool, wrap: bool, uncentred: bool) : var {
+        const result = root.placedFreely(steady, full, wrap, uncentred)
+        if (uncentred || !root.arrowsOn || root.anchor === null || root.trial !== null || root.arrowsDragged
+            || (root.dragging && root.block(root.dragKey).centres)) {
+            return result
+        }
+        const spot = result.placed[root.blocks.find(entry => entry.centres).key]
+        if (spot === undefined || (spot.side === root.anchor.side && Math.abs(spot.x - root.anchor.x) < 1
+                                   && (result.spread ?? Math.min(root.anchor.spread, root.freeSpread(result.placed, spot, wrap))) === root.anchor.spread)) {
+            return result
+        }
+        return root.placedAround(steady, full, wrap) ?? (full ? Object.assign(result, { fits: false }) : root.placedOver(steady, wrap))
+    }
+
+    // The others around the name and the arrows at their anchor, for a section whose own spots
+    // would need that room: pushed towards their edge; where that is not room enough, across the
+    // arrow; and (not with full, where the buttons can still be made smaller) the ones nearest to
+    // the name to the other end of the bar. Nothing of that is saved. null: no room.
+    function placedAround(steady: bool, full: bool, wrap: bool) : var {
+        return root.placedWith(steady, full, wrap, false) ?? root.placedWith(steady, full, wrap, true)
+    }
+
+    // No room even so: the name and the arrows stay, those from the left edge as far as they fit
+    // there, and the rest one after the other from the arrow at the right on, past the end of the bar.
+    function placedOver(steady: bool, wrap: bool) : var {
+        const anchor = root.anchor
+        const m = root.arrowMeasures(anchor, wrap)
+        const shown = side => root.spots.map((spot, index) => ({ key: spot.key, side: spot.side, cell: spot.cell, index: index, entry: root.block(spot.key) }))
+            .filter(run => run.side === side && run.entry !== undefined && !run.entry.centres && !(steady && run.entry.passing)
+                           && root.cellsOf(run.entry, wrap, false) > 0)
+            .sort((a, b) => a.cell - b.cell || a.index - b.index)
+        const placed = {}
+        const rest = []
+        let x = 0
+        for (const run of shown("L")) {
+            const width = root.contentWidth(run.entry, wrap)
+            const cells = Math.ceil((width + root.gap) / root.pitch - 0.01)
+            if (rest.length > 0 || x + width > m.c - m.base - anchor.spread - m.size - root.arrowClear) {
+                rest.push(run)
+                continue
+            }
+            placed[run.key] = { side: "L", start: Math.round(x / root.pitch), cells: cells, x: x, width: width }
+            x += width + root.gap
+        }
+        x = Math.round(m.c + m.base + anchor.spread + m.size + root.arrowClear)
+        for (const run of rest.concat(shown("R").reverse())) {
+            const width = root.contentWidth(run.entry, wrap)
+            placed[run.key] = { side: "R", start: Math.max(0, Math.round((root.row.width - x - width) / root.pitch)),
+                                cells: Math.ceil((width + root.gap) / root.pitch - 0.01), x: x, width: width }
+            x += width + root.gap
+        }
+        placed[root.blocks.find(entry => entry.centres).key] = { side: anchor.side, start: anchor.start, cells: anchor.cells, x: anchor.x, width: anchor.width }
+        return { placed: placed, fits: x - root.gap <= root.row.width, spread: anchor.spread, around: true }
+    }
+
+    // (tight: each with no more slots than it needs, not in whole small-button widths)
+    function placedWith(steady: bool, full: bool, wrap: bool, tight: bool) : var {
+        const anchor = root.anchor
+        const m = root.arrowMeasures(anchor, wrap)
+        const lists = { L: [], R: [] }
+        for (const spot of root.spots) {
+            const entry = root.block(spot.key)
+            const cells = entry === undefined || entry.centres || (steady && entry.passing) ? 0
+                        : !tight ? root.cellsOf(entry, wrap, full)
+                        : Math.min(root.cellsOf(entry, wrap, full), Math.ceil((root.contentWidth(entry, wrap) + root.gap) / root.pitch - 0.01))
+            if (cells === 0) {
+                continue
+            }
+            // (a name that is not in the middle can have those of either end at both its sides)
+            const span = cells * root.pitch - root.gap
+            const x = root.slotX(spot.side, spot.cell, cells)
+            const over = anchor.side !== "C" && (spot.side === "L" ? x + span / 2 > m.c : x + span / 2 < m.c)
+            const side = over ? (spot.side === "L" ? "R" : "L") : spot.side
+            const cell = !over ? spot.cell : Math.max(0, Math.round((side === "L" ? x : root.row.width - x - span) / root.pitch))
+            lists[side].push({ key: spot.key, cells: cells, cell: cell, index: lists.L.length + lists.R.length })
+        }
+        // (at the same slot in their order: sort does not keep that by itself)
+        const inOrder = (a, b) => a.cell - b.cell || a.index - b.index
+        const fit = (side, blocks) => {
+            // (each right after the one before it where that is longer, so that an arrow can be
+            // between any two of them)
+            const sorted = blocks.slice().sort(inOrder)
+            const own = anchor.side === "C" && anchor.spread > 0 ? sorted.filter(run => run.cell < root.bounds[side]).length : sorted.length
+            let next = 0
+            const list = sorted.map(run => {
+                const cell = Math.max(run.cell, next)
+                next = cell + run.cells
+                return { key: run.key, cells: run.cells, cell: cell }
+            })
+            // (how many of them are outside of the arrow: as it is, or as near to that as there is room)
+            for (let off = 0; off <= list.length; ++off) {
+                for (const outside of off === 0 ? [own] : [own - off, own + off]) {
+                    if (outside < 0 || outside > list.length || (anchor.spread <= 0 && outside < list.length)) {
+                        continue
+                    }
+                    const bound = outside < list.length ? list[outside].cell : next
+                    const runs = { L: [], R: [] }
+                    runs[side] = list
+                    const starts = root.arrangedAt(anchor.spread, root.arrowSides(runs, { L: bound, R: bound }, wrap), m, true)
+                    if (starts !== null) {
+                        return starts
+                    }
+                }
+            }
+            return null
+        }
+        let left = fit("L", lists.L)
+        let right = fit("R", lists.R)
+        if (left === null || right === null) {
+            if (full) {
+                return null
+            }
+            // (as few as possible to the other end, those nearest to the name first)
+            const near = lists.L.map(run => ({ run: run, side: "L" })).concat(lists.R.map(run => ({ run: run, side: "R" })))
+                                .sort((a, b) => b.run.cell - a.run.cell || b.run.index - a.run.index)
+            const tryMoving = (count, from, moved) => {
+                if (count === 0) {
+                    const now = { L: lists.L.slice(), R: lists.R.slice() }
+                    for (const entry of moved) {
+                        const other = entry.side === "L" ? "R" : "L"
+                        now[entry.side] = now[entry.side].filter(run => run !== entry.run)
+                        now[other].push(Object.assign({}, entry.run, { cell: Math.max(0, ...now[other].map(run => run.cell + run.cells)) }))
+                    }
+                    left = fit("L", now.L)
+                    right = left === null ? null : fit("R", now.R)
+                    if (right === null) {
+                        return false
+                    }
+                    lists.L = now.L
+                    lists.R = now.R
+                    return true
+                }
+                for (let i = from; i <= near.length - count; ++i) {
+                    if (tryMoving(count - 1, i + 1, moved.concat([near[i]]))) {
+                        return true
+                    }
+                }
+                return false
+            }
+            let found = false
+            for (let count = 1; count <= Math.min(3, near.length) && !found; ++count) {
+                found = tryMoving(count, 0, [])
+            }
+            if (!found) {
+                return null
+            }
+        }
+        const placed = {}
+        for (const side of ["L", "R"]) {
+            const starts = side === "L" ? left : right
+            for (const run of lists[side]) {
+                placed[run.key] = { side: side, start: starts[run.key], cells: run.cells, x: root.slotX(side, starts[run.key], run.cells),
+                                    width: run.cells * root.pitch - root.gap }
+            }
+        }
+        placed[root.blocks.find(entry => entry.centres).key] = { side: anchor.side, start: anchor.start, cells: anchor.cells, x: anchor.x, width: anchor.width }
+        return { placed: placed, fits: true, spread: anchor.spread, around: true }
+    }
+
+    function placedFreely(steady: bool, full: bool, wrap: bool, uncentred: bool) : var {
         const shared = root.arrowsOn && !root.dragging
         if (shared && root.nameOut) {
             uncentred = true
@@ -980,10 +1236,11 @@ Item {
         const width = root.row.width
         const runs = { L: [], R: [] }
         let centre = null
-        let spots = root.spots
+        const all = root.trial ?? root.spots
+        let spots = all
         if (uncentred) {
             spots = spots.filter(spot => spot.side !== "C")
-            for (const spot of root.spots.filter(spot => spot.side === "C")) {
+            for (const spot of all.filter(spot => spot.side === "C")) {
                 const entry = root.block(spot.key)
                 const span = root.cellsOf(entry, wrap, full) * root.pitch - root.gap
                 const cell = Math.max(0, Math.floor((Math.round((width - span) / 2) + 0.01) / root.pitch))
@@ -1086,13 +1343,19 @@ Item {
             fits = clamp(runs.L, Math.floor(((centre === null ? rightStart : Math.min(rightStart, centre.x + spare(runs.L))) + 0.01) / root.pitch))
         }
         if (!fits && centre !== null) {
-            return root.placements(steady, full, wrap, true)
+            return root.placedFreely(steady, full, wrap, true)
         }
         let push = 0
         if (!fits) {
             // (no room for both ends: as they were, and those at the right move along)
-            runs.L.forEach((run, i) => run.start = forward.L[i])
-            runs.R.forEach((run, i) => run.start = forward.R[i])
+            // (tight: with no slots left empty before them)
+            for (const run of root.tight ? [runs.L, runs.R] : []) {
+                run.reduce((next, one) => (one.start = next) + one.cells, 0)
+            }
+            if (!root.tight) {
+                runs.L.forEach((run, i) => run.start = forward.L[i])
+                runs.R.forEach((run, i) => run.start = forward.R[i])
+            }
             const last = runs.L[runs.L.length - 1]
             if (last !== undefined) {
                 let start = width + root.gap
@@ -1167,11 +1430,22 @@ Item {
         if (root.row === null || root.cell <= 0) {
             return
         }
-        if (root.fixPending && root.row.width > 0) {
-            root.fixPending = false
-            root.spots = root.fixedSpots(root.spots, root.placements(true, false, false, false).placed)
+        if (root.row.width > 0) {
+            // (the default order as slots: on the page the app opens on)
+            root.measured("")
+            if (root.measurePending && !root.dragging && !root.arrowsDragged) {
+                root.measurePending = false
+                root.loadCommon()
+                root.load()
+            }
         }
         root.shareArrows()
+        if (root.arrowsOn && !root.dragging && !root.arrowsDragged) {
+            // (as in common: with what was found for that)
+            const same = root.wantedBounds.L === root.commonBounds.L && root.wantedBounds.R === root.commonBounds.R
+                         && root.spotsText === root.textOf(root.commonSpots)
+            root.bounds = same ? root.foundBounds : root.wantedBounds
+        }
         root.textFit = root.findFit()
         for (const entry of root.blocks) {
             if (entry.text && entry.text.fit !== undefined) {
@@ -1197,15 +1471,18 @@ Item {
                 entry.text.splitAt = wrap ? entry.text.twoLines.at : -1
             }
         }
-        const result = root.placements(false, false, wrap, false)
+        let result = root.placements(false, false, wrap, false)
+        if (!result.fits && result.around !== true) {
+            root.tight = true
+            result = root.placements(false, false, wrap, false)
+            root.tight = false
+        }
         const placed = result.placed
+        root.adjusted = result.around === true
         const nameKey = root.blocks.find(entry => entry.centres)?.key ?? ""
         root.setSpread(placed[nameKey] === undefined ? 0
                        : result.spread ?? Math.min(root.wantedSpread(), root.freeSpread(placed, placed[nameKey], wrap)))
-        if (!root.dragging) {
-            root.longFits = root.roomForLong(placed, wrap)
-        }
-        root.closer = root.closeUp(placed, wrap, root.spread, {}, false)
+        root.closer = root.closeUp(placed, wrap, root.spread)
         for (const key in placed) {
             const entry = root.block(key)
             const spot = placed[key]
@@ -1231,8 +1508,7 @@ Item {
     // { key: pixels }. Blocks whose slots are next to each other are one gap apart, also where
     // one does not fill its slots. An empty slot between two of them stays, and so do the slots
     // themselves: what is dragged, saved and kept clear of goes by those.
-    // (ends: filled with where each of them ends then; long: with the long item in full)
-    function closeUp(placed: var, wrap: bool, spread: real, ends: var, long: bool) : var {
+    function closeUp(placed: var, wrap: bool, spread: real) : var {
         const result = {}
         const centre = root.arrowsOn ? placed[root.blocks.find(entry => entry.centres).key] : undefined
         const inner = centre !== undefined && centre.side === "C" ? root.innerNow(placed, root.arrowMeasures(centre, wrap), spread) : {}
@@ -1245,47 +1521,18 @@ Item {
                 last = ""
                 continue
             }
-            const width = long && entry.long?.visible ? entry.long.fullWidth : root.contentWidth(entry, wrap)
+            const width = root.contentWidth(entry, wrap)
             const x = spot.x + Math.round((spot.width - width) / 2)
             // (an arrow can be between the two)
             const next = last !== "" && placed[last].start + placed[last].cells === spot.start && inner[last] === inner[key]
             // (one that is wider than its slots starts with them; what is after it keeps clear of it)
-            result[key] = next ? x - end - root.gap : x - Math.max(x, spot.x, last !== "" ? end + root.gap : 0)
+            // (and so does one that belongs beside another, or has an item with atStart)
+            const atStart = entry.beside !== undefined || entry.items.some(item => item.atStart === true)
+            result[key] = next ? x - end - root.gap : x - Math.max(atStart ? spot.x : x, spot.x, last !== "" ? end + root.gap : 0)
             end = x - result[key] + width
-            ends[key] = end
             last = key
         }
         return result
-    }
-
-    // whether the long item can be in full: with it and what is after it clear of the arrow, the
-    // name, and the buttons at the other end
-    function roomForLong(placed: var, wrap: bool) : bool {
-        const entry = root.blocks.find(entry => entry.long && entry.long.visible && placed[entry.key] !== undefined)
-        if (entry === undefined) {
-            return true
-        }
-        if (placed[entry.key].side !== "L") {
-            return false
-        }
-        let limit = root.row.width
-        for (const key in placed) {
-            if (placed[key].side === "R") {
-                limit = Math.min(limit, placed[key].x - root.gap)
-            }
-        }
-        const name = root.blocks.find(entry => entry.centres)
-        const spot = placed[name.key]
-        if (spot !== undefined) {
-            limit = Math.min(limit, spot.x - root.gap)
-            if (root.arrowsOn) {
-                const m = root.arrowMeasures(spot, wrap)
-                limit = Math.min(limit, m.c - m.base - root.spread - m.size - root.arrowClear)
-            }
-        }
-        const ends = {}
-        root.closeUp(placed, wrap, root.spread, ends, true)
-        return ends[entry.key] <= limit && Object.keys(ends).every(key => placed[key].start < placed[entry.key].start || ends[key] <= limit)
     }
 
     // everything that is shown is inside the bar
@@ -1362,11 +1609,33 @@ Item {
         onTriggered: lockHint.close()
     }
 
+    // A drag begins: what is dragged starts from where the buttons are shown, also where that is
+    // not in their own spots (see placedAround; those are kept, for when nothing is moved).
+    function adopt() : void {
+        root.startKey = root.own.key
+        root.startOwn = { spots: root.spots, bounds: root.bounds }
+        root.startPlaced = root.placed
+        const name = root.blocks.find(entry => entry.centres)?.key ?? ""
+        if (!root.adjusted || root.placed[name] === undefined) {
+            return
+        }
+        const spots = root.spots.map(spot => {
+            const there = spot.key === name ? undefined : root.placed[spot.key]
+            return there === undefined ? spot : { key: spot.key, side: there.side, cell: there.start }
+        })
+        const bySide = side => spots.map((spot, index) => ({ spot: spot, index: index })).filter(entry => entry.spot.side === side)
+                                    .sort((a, b) => a.spot.cell - b.spot.cell || a.index - b.index).map(entry => entry.spot)
+        root.spots = bySide("C").concat(bySide("L"), bySide("R"))
+        const m = root.arrowMeasures(root.placed[name], root.wrapped)
+        root.bounds = root.boundsFor(root.spots, root.innerNow(root.placed, m, root.spread), root.spread, m)
+    }
+
     function begin(key: string, grabX: real) : void {
         if (root.locked || root.dragging || root.arrowsDragged || root.block(key) === undefined || root.placed[key] === undefined) {
             return
         }
         land.stop()
+        root.adopt()
         root.startSpots = root.spots.slice()
         root.startBounds = root.bounds
         root.startSpread = root.spread
@@ -1704,8 +1973,8 @@ Item {
         root.landing = false
         root.sliding = true
         slideEnd.restart()
-        root.spots = root.startSpots
-        root.bounds = root.startBounds
+        root.spots = root.startOwn.spots
+        root.bounds = root.startOwn.bounds
         root.relayout()
         root.dragKey = ""
         root.target = null
@@ -1717,10 +1986,10 @@ Item {
     function reset() : void {
         root.sliding = true
         slideEnd.restart()
-        root.spots = root.fromOrder(root.defaultOrder)
-        root.fixPending = true
+        root.spots = root.own.key !== "" ? root.withName(root.measured("")) : root.measured("")
+        root.bounds = root.wantedBounds = root.commonBounds
         root.relayout()
-        root.changed("")
+        root.changed(root.own.key, "", "")
     }
 
     function later() : void {
@@ -1729,14 +1998,36 @@ Item {
         }
     }
 
-    onSavedChanged: {
-        if (root.ready && !root.dragging && !root.arrowsDragged) {
+    onOwnChanged: {
+        if (!root.ready) {
+            return
+        }
+        if (root.own.key !== root.ownKey) {
+            // (another section: what is on its way into its spot is there, in the one it was
+            // dragged in; what is still held goes back)
+            if (root.landing) {
+                land.stop()
+                root.landed(true)
+            }
+            root.cancel()
+            root.arrowBar.cancel()
+        } else if (root.dragging || root.arrowsDragged || JSON.stringify(root.own) === root.ownText) {
+            return
+        }
+        root.load()
+        root.later()
+    }
+    onCommonChanged: {
+        if (root.ready && !root.dragging && !root.arrowsDragged && JSON.stringify(root.common) !== root.commonText) {
+            root.loadCommon()
             root.load()
+            root.later()
         }
     }
     onArrowsSavedChanged: {
         if (root.ready && !root.dragging && !root.arrowsDragged && root.arrowsSaved !== root.arrowsText()) {
             root.loadArrows()
+            root.load()
             root.relayout()
         }
     }
@@ -1764,8 +2055,9 @@ Item {
             }
         }
         root.ready = true
-        root.loadArrows()
+        root.loadCommon()
         root.load()
+        root.relayout()
     }
 
     Component {
@@ -1795,32 +2087,57 @@ Item {
         duration: root.slideTime
         easing.type: Easing.BezierSpline
         easing.bezierCurve: root.slideCurve
-        onFinished: {
-            if (!root.fits()) {
-                // no room for it there: back to where it came from
-                root.spots = root.startSpots
-                root.bounds = root.startBounds
-                root.relayout()
+        onFinished: root.landed(false)
+    }
+
+    // what was dragged is in its spot (leaving: the page is being changed, it is saved right after)
+    function landed(leaving: bool) : void {
+        if (!root.fits()) {
+            // no room for it there: back to where it came from
+            root.spots = root.startSpots
+            root.bounds = root.startBounds
+            root.relayout()
+        }
+        const moved = root.spotsText !== root.textOf(root.startSpots)
+        // (the name is in one place for all the sections, with the arrows)
+        const common = moved && root.startKey !== "" && root.block(root.dragKey).centres
+        if (moved && root.arrowDistance > 0) {
+            root.wantedBounds = root.bounds
+        } else if (!moved) {
+            root.spots = root.startOwn.spots
+            root.bounds = root.startOwn.bounds
+        }
+        if (common) {
+            root.commonSpots = root.spots
+            root.commonBounds = root.wantedBounds
+        }
+        root.landing = false
+        root.dragKey = ""
+        root.target = null
+        if (root.arrowsOn) {
+            // (the arrows as far out as they go now)
+            root.sliding = true
+            slideEnd.restart()
+            root.relayout()
+        }
+        if (moved) {
+            const saving = [root.startKey, root.spotsText, root.insideText(), common, root.arrowsText()]
+            if (leaving) {
+                Qt.callLater(() => root.save(...saving))
+            } else {
+                root.save(...saving)
             }
-            const moved = root.spotsText !== root.textOf(root.startSpots)
-            if (moved && root.arrowDistance > 0) {
-                root.wantedBounds = root.bounds
+        }
+    }
+
+    // (the arrows before the layout they go with: that is read again with how far out they are)
+    function save(key: string, spots: string, inside: string, common: bool, arrows: string) : void {
+        root.changed(key, spots, inside)
+        if (common) {
+            if (arrows !== root.arrowsSaved) {
+                root.arrowsMoved(arrows)
             }
-            root.landing = false
-            root.dragKey = ""
-            root.target = null
-            if (root.arrowsOn) {
-                // (the arrows as far out as they go now)
-                root.sliding = true
-                slideEnd.restart()
-                root.relayout()
-            }
-            if (moved) {
-                root.changed(root.spotsText)
-                if (root.arrowsText() !== root.arrowsSaved) {
-                    root.arrowsMoved(root.arrowsText())
-                }
-            }
+            root.commonMoved(spots)
         }
     }
 

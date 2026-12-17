@@ -23,8 +23,6 @@ Item {
     // the number in use
     required property int value
     property var choices: [4, 5]
-    // without the name in front, where the bar is short of room
-    property bool compact: false
 
     // how large it is drawn: 1 as it was made, larger with a taller top bar
     property real zoom: 1
@@ -48,10 +46,9 @@ Item {
 
     // (not asked from the row of its parts: that is not laid out while this is hidden, and the bar
     // needs to know it before)
-    width: root.widthWith(!root.compact)
-    function widthWith(named: bool) : real {
-        return (named ? root.nameWidth - root.line : 0) + root.choices.length * (root.partWidth - root.line) + root.line
-    }
+    // (always all of it, on every page: the others on the bar make room for it)
+    width: root.nameWidth - root.line + root.numbersWidth
+    readonly property real numbersWidth: root.choices.length * (root.partWidth - root.line) + root.line
     height: Math.round(24 * root.zoom)
 
     HoverHandler {
@@ -93,7 +90,6 @@ Item {
         spacing: -root.line
 
         Item {
-            visible: !root.compact
             width: root.nameWidth
             height: root.boxHeight
 
@@ -124,15 +120,13 @@ Item {
                 required property int modelData
 
                 readonly property bool inUse: modelData === root.value
-                // (with a line at its left that is not the box's own)
-                readonly property bool divided: index > 0 || !root.compact
 
                 width: root.partWidth
                 height: root.boxHeight
 
                 // (up to the lines around it)
                 Rectangle {
-                    readonly property int from: part.divided ? root.lineAt + 1 : 1
+                    readonly property int from: root.lineAt + 1
                     readonly property int to: part.index < root.choices.length - 1 ? part.width - root.line + root.lineAt : part.width - 1
 
                     visible: part.inUse
@@ -144,7 +138,6 @@ Item {
                 }
 
                 Rectangle {
-                    visible: part.divided
                     x: root.lineAt
                     y: 1
                     width: 1

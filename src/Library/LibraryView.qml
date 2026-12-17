@@ -557,7 +557,9 @@ Item {
                 const size = sectionNames.itemAt(i)
                 if (size) {
                     found.push({ key: size.modelData.path, half: size.half, text: size.textWidth,
-                                 widths: { perRow: root.barSmallWidth, findMore: size.findMore, columns: size.columns } })
+                                 // (the box with 4 and 5 of the movies is not counted: the page it is on makes
+                                 // room for it, the arrows do not)
+                                 widths: { perRow: root.barSmallWidth, movieColumns: 0, findMore: size.findMore, columns: size.columns } })
                 }
             }
             return found
@@ -590,7 +592,10 @@ Item {
                 readonly property real textWidth: nameSize.textWidth
                 readonly property real findMore: root.getMoreFor(modelData) ? sectionSizes.moreWidth : 0
                 readonly property real moreWidth: root.isYouTube(modelData) ? 0 : findMoreSize.implicitWidth
-                readonly property real columns: root.isYouTube(modelData) ? columnsToggle.width : 0
+                // (for the place of the arrows: in a small bar only the numbers of the box count, and
+                // the buttons of the page make room for the rest of it)
+                readonly property real columns: !root.isYouTube(modelData) ? 0
+                    : libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 64 ? columnsToggle.numbersWidth : columnsToggle.width
 
                 // (all of it as in barTitle and its lettering; no Heading: that has a weight of its
                 // own, which can be set after the section's)
@@ -1393,8 +1398,64 @@ Item {
         }
         return all
     }
+    // ---- the top bar's layout, one for each section ----
+    // (see TopBarLayout) Saved by the section's folder, as "topBar:<folder>"; a section that has
+    // none has the default one. The home page's is in LibrarySettings, as the one for all pages was.
+    function barLayoutKey(path: string) : string {
+        return "topBar:" + path.replace(/\/+$/, "")
+    }
+    readonly property var homeBarLayout: ({ key: "", slots: LibrarySettings.topBarFineSlots,
+                                            older: LibrarySettings.topBarSlots, order: LibrarySettings.topBarOrder })
+    readonly property var barLayout: root.currentCategoryPath === "" ? root.homeBarLayout
+        : Object.assign({ key: root.currentCategoryPath },
+                        Tuning.overrides.topBarBefore === undefined ? Object.assign({}, root.homeBarLayout, { key: root.currentCategoryPath })
+                                                                    : Tuning.record(root.barLayoutKey(root.currentCategoryPath)))
+    // The first time: there was one layout for all the pages until then, and every section there is
+    // starts as a copy of it (those of another library when that is opened).
+    function copyBarLayouts() : void {
+        const first = Tuning.overrides.topBarBefore === undefined
+        const before = first ? { slots: LibrarySettings.topBarFineSlots, older: LibrarySettings.topBarSlots, order: LibrarySettings.topBarOrder,
+                                 inside: /:(L\d+:R\d+)$/.exec(LibrarySettings.sectionArrowSpread)?.[1] ?? "",
+                                 libraries: Libraries.libraries.map(entry => entry.id) } : Tuning.record("topBarBefore")
+        if (!first && !before.libraries?.includes(Libraries.currentId)) {
+            return
+        }
+        const layout = { slots: before.slots, older: before.older, order: before.order, inside: before.inside }
+        const values = {}
+        for (const folder of Libraries.folders) {
+            values[root.barLayoutKey(folder.path)] = layout
+        }
+        if (first) {
+            values.topBarArrows = layout
+        }
+        values.topBarBefore = Object.assign({}, before, { libraries: before.libraries.filter(id => id !== Libraries.currentId) })
+        Tuning.setRecords(values)
+    }
+    Component.onCompleted: root.copyBarLayouts()
+    Connections {
+        target: Libraries
+
+        function onChanged() {
+            root.copyBarLayouts()
+        }
+    }
+    readonly property bool sectionLayoutsDefault: library.categories.every(category => {
+        const layout = Tuning.record(root.barLayoutKey(category.path))
+        return !layout.slots && !layout.older && !layout.order
+    })
+    function resetSectionLayouts() : void {
+        const values = {}
+        for (const category of library.categories) {
+            values[root.barLayoutKey(category.path)] = {}
+        }
+        if (root.currentCategoryPath !== "") {
+            topBar.reset()
+        }
+        Tuning.setRecords(values)
+    }
+
     // The kind of page that is open, for the look of the tile under the mouse (each kind keeps
-    // its own): "home", "grid" (the shows, movies or videos of a library folder, a genre, a
+    // its own, in every section; what was picked when it was one for all of them until then): "home", "grid" (the shows, movies or videos of a library folder, a genre, a
     // collection), "folders" (a show's season folders), "episodes"; "" where there are no tiles
     readonly property string hoverLevel: {
         if (root.eleganceOpen) {
@@ -1411,8 +1472,13 @@ Item {
         }
         return root.seasonFoldersShown ? "folders" : "episodes"
     }
+    readonly property string hoverKey: "hoverOutline:" + root.currentCategoryPath
     // there: a thin white outline instead of the glow
     readonly property bool hoverOutline: {
+        const own = root.currentCategoryPath !== "" ? Tuning.record(root.hoverKey)[root.hoverLevel] : undefined
+        if (own !== undefined) {
+            return own === true
+        }
         switch (root.hoverLevel) {
         case "home":
             return LibrarySettings.hoverOutlineHome
@@ -1426,23 +1492,14 @@ Item {
         return false
     }
     function setHoverOutline(outline: bool) : void {
-        switch (root.hoverLevel) {
-        case "home":
+        if (root.hoverLevel === "home") {
             LibrarySettings.hoverOutlineHome = outline
-            break
-        case "grid":
-            LibrarySettings.hoverOutlineGrid = outline
-            break
-        case "folders":
-            LibrarySettings.hoverOutlineFolders = outline
-            break
-        case "episodes":
-            LibrarySettings.hoverOutlineEpisodes = outline
-            break
-        default:
-            return
+            LibrarySettings.save()
+        } else if (root.hoverLevel !== "" && root.currentCategoryPath !== "") {
+            const changed = Object.assign({}, Tuning.record(root.hoverKey))
+            changed[root.hoverLevel] = outline
+            Tuning.setRecord(root.hoverKey, changed)
         }
-        LibrarySettings.save()
     }
 
     // the line at the bottom is opened: the note is shown above it
@@ -2927,8 +2984,7 @@ Item {
                     readonly property string name: folders ? "Folder size"
                                                            : episodes ? "Episodes per row" : (root.moviesShown ? "Movies per row" : "Shows per row")
 
-                    // (the page of the movies' folders has the box with 4 and 5 in its place)
-                    visible: (shows || episodes || folders) && !root.movieFoldersShown
+                    visible: shows || episodes || folders
                     // (no text of its own: the style would draw it, cut short, under the grid)
                     Accessible.name: name
                     checked: perRowPanel.visible
@@ -3054,7 +3110,7 @@ Item {
                                     if (perRowButton.folders) {
                                         root.setSeasonLayout("size" + root.seasonLayout.columns, count)
                                     } else if (perRowButton.episodes) {
-                                        Tuning.set("episodesPerRow", count)
+                                        Tuning.set("episodesPerRow." + Tuning.category, count)
                                     } else {
                                         Tuning.setShowsPerRow(count)
                                     }
@@ -3076,7 +3132,7 @@ Item {
                                     if (perRowButton.folders) {
                                         root.setSeasonLayout("rows" + root.seasonLayout.columns, step)
                                     } else if (perRowButton.episodes) {
-                                        Tuning.set("episodesRowSpacing", step)
+                                        Tuning.set("episodesRowSpacing." + Tuning.category, step)
                                     } else {
                                         Tuning.setShowsRowSpacing(step)
                                     }
@@ -3205,11 +3261,12 @@ Item {
 
                     value: root.seasonLayout.columns
                     onChosen: count => root.setSeasonLayout("columns", count)
-                    compact: libraryToolBar.width / root.barZoom < Kirigami.Units.gridUnit * 64
                     visible: root.folderPageShown && !root.movieFoldersShown
+                    // (YouTube: where its slots start, as the box of the movies)
+                    readonly property bool atStart: root.inYouTube
                 }
 
-                // the same for the folders of the movies, in the place of the button before it
+                // the same for the folders of the movies, right beside the button before it
                 ColumnsToggle {
                     id: movieColumnsToggle
 
@@ -3217,9 +3274,6 @@ Item {
 
                     value: root.seasonLayout.columns
                     onChosen: count => root.setSeasonLayout("columns", count)
-                    // (the arrows beside the name stay where they are: without its name where it has no room)
-                    compact: columnsToggle.compact || !topBar.longFits
-                    readonly property real fullWidth: columnsToggle.compact ? width : widthWith(true)
                     visible: root.movieFoldersShown
                 }
 
@@ -3320,7 +3374,7 @@ Item {
                     anchors.fill: movieColumnsToggle
                     visible: movieColumnsToggle.visible
                     z: 1
-                    key: "perRow"
+                    key: "movieColumns"
                     bar: topBar
                     isButton: false
                     passClicks: true
@@ -3370,6 +3424,10 @@ Item {
                     BarDragArea { key: "findMore"; bar: topBar }
 
                     id: getMoreButton
+
+                    // (the shows' sections: where its slots start, as far from the grid button as that is
+                    // from Back)
+                    readonly property bool atStart: root.currentCategory !== null && root.currentCategory.movies !== true && !root.inYouTube
 
                     font.pointSize: root.barFontSize
                     icon.width: root.barIconSize
@@ -3634,7 +3692,7 @@ Item {
             }
 
             // The slots of the bar: its buttons (and the page's name) are dragged along it (pressed
-            // and held first) into the slots, and stay there, the same on every page.
+            // and held first) into the slots, and stay there, each section's as they were put in it.
             TopBarLayout {
                 id: topBar
 
@@ -3643,7 +3701,8 @@ Item {
                 blocks: [
                     { key: "back", items: [backButton], shrinks: true },
                     { key: "title", items: [barTitle], wide: true, text: barTitle, centres: true },
-                    { key: "perRow", items: [perRowButton, movieColumnsToggle], long: movieColumnsToggle },
+                    { key: "perRow", items: [perRowButton] },
+                    { key: "movieColumns", items: [movieColumnsToggle], beside: "perRow" },
                     { key: "columns", items: [columnsToggle] },
                     { key: "tabLabel", items: [tabLabelBox] },
                     { key: "brush", items: [eleganceButton, elegancePageName] },
@@ -3668,10 +3727,9 @@ Item {
                 slotHeight: root.barButtonHeight
                 // (the two sliders that were on the bar are one button now)
                 renamed: ({ showsPerRow: "perRow" })
-                saved: LibrarySettings.topBarFineSlots
-                // (the slots the bar had before, twice as wide, and the order before that)
-                older: LibrarySettings.topBarSlots
-                legacy: LibrarySettings.topBarOrder
+                own: root.barLayout
+                // (the one the arrows were last put in: the same place in every section)
+                common: Tuning.overrides.topBarArrows ?? root.homeBarLayout
                 pages: sectionSizes.pages
                 page: root.sectionArrowsShown ? root.currentCategoryPath : ""
                 hold: pageFade.turning
@@ -3680,7 +3738,12 @@ Item {
                     LibrarySettings.sectionArrowSpread = text
                     LibrarySettings.save()
                 }
-                onChanged: spots => {
+                onCommonMoved: spots => Tuning.setRecord("topBarArrows", { slots: spots })
+                onChanged: (key, spots, inside) => {
+                    if (key !== "") {
+                        Tuning.setRecord(root.barLayoutKey(key), spots !== "" ? { slots: spots, inside: inside } : {})
+                        return
+                    }
                     LibrarySettings.topBarFineSlots = spots
                     if (spots === "") {
                         // (back as it is by default: the older ones are no longer taken over)
@@ -5390,6 +5453,14 @@ Item {
             icon.name: "edit-reset"
             enabled: !topBar.isDefault
             onTriggered: topBar.reset()
+        }
+
+        // (the one above is for the section that is open)
+        MenuItem {
+            text: "Reset all sections"
+            icon.name: "edit-reset"
+            enabled: !root.sectionLayoutsDefault
+            onTriggered: root.resetSectionLayouts()
         }
 
         MenuItem {
