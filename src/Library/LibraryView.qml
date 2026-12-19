@@ -155,7 +155,8 @@ Item {
             }
             return found
         }
-        const key = section.settingsKey ?? section.name
+        // (a genre of the movies has its own)
+        const key = genre !== null ? root.movieLevelKey(section, "genres") : section.settingsKey ?? section.name
         const saved = Tuning.overrides["showsPerRow." + key] ?? 0
         const columns = saved >= 4 && saved <= 12 ? saved : section.movies === true ? 8 : 9
         const rowSpacing = Tuning.rowGap(Tuning.rowSpacingStep(Tuning.overrides["rowSpacing." + key]), Tuning.values.gridGapY)
@@ -172,7 +173,7 @@ Item {
         // (folders beside movies: in their own rows above them)
         const folders = section.movies === true ? titles.filter(title => isMovieFolder(title)) : []
         if (folders.length > 0) {
-            const layout = root.layoutOf(section, false)
+            const layout = genre !== null ? root.genreLayoutOf(section) : root.layoutOf(section, false)
             const folderWidth = seasonsGrid.tileWidthFor(layout.columns, layout.size)
             for (const title of folders.slice(0, layout.columns * Math.ceil(room / folderWidth))) {
                 folder(title.icon, folderWidth)
@@ -918,6 +919,80 @@ Item {
         property: "category"
         value: root.currentCategory ? (root.currentCategory.settingsKey ?? root.currentCategory.name) : ""
     }
+    // ... and in the movies per level: the genres' pages have one, the collections' another
+    Binding {
+        target: Tuning
+        property: "page"
+        value: !root.moviesShown ? ""
+               : root.collectionShown ? root.movieLevelKey(root.currentCategory, "collections")
+               : root.currentGenre !== null ? root.movieLevelKey(root.currentCategory, "genres") : ""
+    }
+
+    // The pages of the movies had one setting for all of them at first (the section's), then
+    // for a while each folder its own ("Movies/Action/Kill Bill", once "perFolder.Movies" was
+    // set). The first time, a level gets what most of its pages have, and the folders' own
+    // records are taken out of the file.
+    function carryMovieSettings() : void {
+        const values = {}
+        for (const section of library.categories) {
+            const key = section.settingsKey ?? section.name
+            if (section.movies !== true || section.titles.length === 0 || Tuning.overrides["perLevel." + key] === 1) {
+                continue
+            }
+            const perFolder = Tuning.overrides["perFolder." + key] === 1
+            const ownKey = folder => key + "/" + String(folder.path).slice(String(section.path).length + 1)
+            const genres = section.titles.filter(title => title.genre === true)
+            const collections = section.titles.concat(...genres.map(genre => genre.titles ?? []))
+                                       .filter(title => title.collection === true)
+            // what most of the pages have (undefined: never set), the first of them when even
+            const most = (pages, what, sectionKey) => {
+                const counts = new Map()
+                let best = undefined
+                for (const page of pages) {
+                    const value = Tuning.overrides[perFolder ? what + ownKey(page) : sectionKey]
+                    const text = JSON.stringify(value) ?? ""
+                    counts.set(text, (counts.get(text) ?? 0) + 1)
+                    if (best === undefined || counts.get(text) > counts.get(best.text)) {
+                        best = {text: text, value: value}
+                    }
+                }
+                return best?.value
+            }
+            const carry = (level, pages, what, sectionKey) => {
+                const value = most(pages, what, sectionKey)
+                const own = what + root.movieLevelKey(section, level)
+                if (value !== undefined && value !== null && Tuning.overrides[own] === undefined) {
+                    values[own] = value
+                }
+            }
+            carry("genres", genres, "seasonLayout:", "seasonLayout:" + section.path)
+            for (const what of ["showsPerRow.", "rowSpacing."]) {
+                carry("genres", genres, what, what + key)
+                carry("collections", collections, what, what + key)
+            }
+            // (the folders' own: no longer used)
+            for (const what of ["seasonLayout:", "showsPerRow.", "rowSpacing."]) {
+                for (const saved of Object.keys(Tuning.overrides)) {
+                    if (saved.startsWith(what + key + "/") && !saved.startsWith(what + key + "//")) {
+                        values[saved] = null
+                    }
+                }
+            }
+            if (perFolder) {
+                values["perFolder." + key] = null
+            }
+            values["perLevel." + key] = 1
+        }
+        if (Object.keys(values).length > 0) {
+            Tuning.setRecords(values)
+        }
+    }
+    Connections {
+        target: library
+        function onCategoriesChanged() {
+            Qt.callLater(root.carryMovieSettings)
+        }
+    }
 
     // "Mark intro…" was chosen for the episode at path
     signal markIntroRequested(string path)
@@ -1270,16 +1345,29 @@ Item {
     // before. A show that was never set: 5 in a row.
     readonly property var seasonLayout: {
         // (the page of a category's folders has one too)
-        // (the movies have one for the folders on all of their pages)
+        // (the movies: the page of the genres has one, and the genres' pages one together)
+        if (root.moviesShown && root.currentGenre !== null && root.currentTitle === null) {
+            return root.genreLayoutOf(root.currentCategory)
+        }
         return root.layoutOf(root.moviesShown ? root.currentCategory
                              : root.currentTitle ?? (root.categoryFoldersShown ? root.currentCategory : null), root.liveActionShown)
     }
-    function layoutOf(title: var, liveAction: bool) : var {
+    // The pages inside the movies share their settings by level: every genre's page has those
+    // of "genres", every collection's those of "collections" (and the page of the genres the
+    // section's own). What a level's are kept under: "Movies//genres".
+    function movieLevelKey(section: var, level: string) : string {
+        return (section.settingsKey ?? section.name) + "//" + level
+    }
+    // the layout of the folders on the genres' pages: 5 in a row until it is set
+    function genreLayoutOf(section: var) : var {
+        return root.layoutOf(section, false, "seasonLayout:" + root.movieLevelKey(section, "genres"))
+    }
+    function layoutOf(title: var, liveAction: bool, ownKey = "") : var {
         if (!title || root.presetRevision < 0) {
             return {columns: 5, size: Tuning.seasonFolderDefault, rows: Tuning.rowSpacingDefault, key: ""}
         }
-        const preset = PresetStore.layoutFor(title.path)
-        const key = "seasonLayout:" + title.path + (preset.pack ? "#" + preset.pack : "")
+        const preset = ownKey !== "" ? {} : PresetStore.layoutFor(title.path)
+        const key = ownKey !== "" ? ownKey : "seasonLayout:" + title.path + (preset.pack ? "#" + preset.pack : "")
         const saved = Tuning.record(key)
         const columns = saved.columns === 4 || saved.columns === 5 ? saved.columns : (preset.columns ?? 5)
         // (what a show has until it is set: larger folders in closer rows for live action)
@@ -1488,7 +1576,10 @@ Item {
         values.topBarBefore = Object.assign({}, before, { libraries: before.libraries.filter(id => id !== Libraries.currentId) })
         Tuning.setRecords(values)
     }
-    Component.onCompleted: root.copyBarLayouts()
+    Component.onCompleted: {
+        root.copyBarLayouts()
+        Qt.callLater(root.carryMovieSettings)
+    }
     Connections {
         target: Libraries
 
@@ -4203,9 +4294,10 @@ Item {
                             required property int index
 
                             // numbered in the (alphabetical) order of the grid: "1. Assassination Classroom"
-                            // (the folders above them are numbered first); those beside the genres are not
+                            // (from 1 under the folders of a genre too: those have their own numbers);
+                            // those beside the genres are not
                             readonly property string numberedName: root.genresShown ? modelData.name
-                                                                   : "%1. %2".arg(root.movieFolders.length + index + 1).arg(modelData.name)
+                                                                   : "%1. %2".arg(index + 1).arg(modelData.name)
 
                             // (the light behind a tile is also behind the ones next to it)
                             z: posterTile.z

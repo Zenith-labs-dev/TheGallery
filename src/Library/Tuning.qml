@@ -53,6 +53,11 @@ QtObject {
 
     // The category open in the library ("" on the library home), set by LibraryView.
     property string category: ""
+    // The pages inside it that have a "per row" and row spacing of the posters of their own: the
+    // genres of the movies ("<category>//genres"), their collections ("<category>//collections");
+    // "" for the category's own. Set by LibraryView.
+    property string page: ""
+    readonly property string showsKey: page !== "" ? page : category
 
     // Not a slider, and kept per category: how many shows per row in the grids of the open
     // category (4 to 12), the posters scale to fill the width. 9 unless chosen otherwise; a
@@ -63,7 +68,7 @@ QtObject {
         if (root.category === "") {
             return 0
         }
-        const saved = root.overrides["showsPerRow." + root.category] ?? 0
+        const saved = root.overrides["showsPerRow." + root.showsKey] ?? 0
         return saved >= 4 && saved <= 12 ? saved : root.defaultShowsPerRow
     }
 
@@ -119,7 +124,7 @@ QtObject {
         return saved >= root.rowSpacingTightest && saved <= root.rowSpacingRoomiest ? saved : root.rowSpacingDefault
     }
     readonly property int showsRowSpacing: root.category === "" ? root.rowSpacingDefault
-                                                               : root.rowSpacingStep(root.overrides["rowSpacing." + root.category])
+                                                               : root.rowSpacingStep(root.overrides["rowSpacing." + root.showsKey])
     // (pages of episodes start two steps roomier than the other grids)
     readonly property int episodesRowSpacingDefault: 7
     readonly property int episodesRowSpacing: {
@@ -146,13 +151,13 @@ QtObject {
     }
     function setShowsRowSpacing(step: int) : void {
         if (root.category !== "") {
-            root.set("rowSpacing." + root.category, step)
+            root.set("rowSpacing." + root.showsKey, step)
         }
     }
 
     function setShowsPerRow(count: int) : void {
         if (root.category !== "") {
-            root.set("showsPerRow." + root.category, count)
+            root.set("showsPerRow." + root.showsKey, count)
         }
     }
 

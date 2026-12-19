@@ -32,7 +32,12 @@ QVariantMap TuningStore::saveValues(const QVariantMap &values) const
 {
     auto all = loadOverrides();
     for (auto it = values.begin(); it != values.end(); ++it) {
-        all.insert(it.key(), it.value());
+        // (null: the key is taken out of the file)
+        if (it.value().isNull()) {
+            all.remove(it.key());
+        } else {
+            all.insert(it.key(), it.value());
+        }
     }
     saveOverrides(all);
     return all;
