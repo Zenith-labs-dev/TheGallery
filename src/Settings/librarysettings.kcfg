@@ -29,7 +29,7 @@
     </entry>
     <!-- how long that takes, in milliseconds -->
     <entry name="PageTransitionLength" type="Int">
-      <default>320</default>
+      <default>300</default>
       <min>100</min>
       <max>1000</max>
     </entry>
@@ -41,7 +41,7 @@
     <!-- how tall the library's top bar is (dragged at its bottom edge), and with it everything
          on it: 1 as it was made, up to 2.5 times that; one for every page -->
     <entry name="HeaderZoom" type="Double">
-      <default>1.0</default>
+      <default>1.3958333333333333</default>
       <min>1.0</min>
       <max>2.5</max>
     </entry>
@@ -52,7 +52,7 @@
       <default>false</default>
     </entry>
     <entry name="HoverOutlineGrid" type="Bool">
-      <default>false</default>
+      <default>true</default>
     </entry>
     <entry name="HoverOutlineFolders" type="Bool">
       <default>false</default>
@@ -124,6 +124,11 @@
     <entry name="SecondScreenName" type="String"></entry>
     <!-- Prefer English audio; subtitles off unless the audio is not English -->
     <entry name="EnglishAudioDefaults" type="Bool">
+      <default>true</default>
+    </entry>
+    <!-- A genre folder of the movies with a usual name (Action, Comedy, ...) and no icon of
+         its own is shown with the picture that comes with the app -->
+    <entry name="BuiltInGenreIcons" type="Bool">
       <default>true</default>
     </entry>
   </group>

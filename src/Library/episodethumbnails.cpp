@@ -237,7 +237,46 @@ void EpisodeThumbnails::cancelPending()
     m_generation->fetch_add(1);
 }
 
-QString EpisodeThumbnails::lookupOrGenerate(const QString &path)
+void EpisodeThumbnails::prepare(const QStringList &paths)
+{
+    for (const auto &path : paths) {
+        if (m_known.contains(path) || m_pending.contains(path) || m_looking.contains(path)) {
+            continue;
+        }
+        m_looking.insert(path);
+        QPointer self(this);
+        const auto generation = m_generation;
+        const int requestedIn = generation->load();
+        m_pool.start([self, path, generation, requestedIn]() {
+            const bool cancelled = generation->load() != requestedIn;
+            const auto url = cancelled ? QString{} : lookupOrGenerate(path, false);
+            QMetaObject::invokeMethod(qApp, [self, path, url]() {
+                if (!self) {
+                    return;
+                }
+                self->m_looking.remove(path);
+                // (none there yet: it is made when its page asks for it, as ever)
+                if (url.isEmpty() || self->m_known.contains(path)) {
+                    return;
+                }
+                self->m_known.insert(path, url);
+                Q_EMIT self->ready(path, url);
+            });
+        });
+    }
+}
+
+QString EpisodeThumbnails::known(const QString &path) const
+{
+    return m_known.value(path);
+}
+
+bool EpisodeThumbnails::busy() const
+{
+    return !m_pending.isEmpty() || !m_looking.isEmpty();
+}
+
+QString EpisodeThumbnails::lookupOrGenerate(const QString &path, bool generate)
 {
     const QFileInfo video(path);
     if (!video.isFile()) {
@@ -273,6 +312,9 @@ QString EpisodeThumbnails::lookupOrGenerate(const QString &path)
     const QString own = ownDir + u'/' + name;
     if (first.isEmpty() && fresh(own)) {
         first = own;
+    }
+    if (!generate) {
+        return !first.isEmpty() && flatShare(first) < FLAT_SHARE ? QUrl::fromLocalFile(first).toString() : QString{};
     }
     if (!QDir().mkpath(ownDir)) {
         return first.isEmpty() ? QString{} : QUrl::fromLocalFile(first).toString();

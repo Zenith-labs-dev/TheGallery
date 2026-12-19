@@ -53,6 +53,19 @@ public:
     // The custom icon the user gave a folder in the file manager (a url), empty if it has none.
     Q_INVOKABLE
     static QString folderIcon(const QString &folderPath);
+    // (the icons are looked up afresh after each scan)
+    static void forgetFolderIcons();
+
+    // The computer runs on its battery (asked at most every half minute): nothing is read ahead then.
+    Q_INVOKABLE
+    static bool onBattery();
+    // Reads the start and the end of the video file (a path or a file:// url) in the background, a
+    // little at a time, so that the drive and the system have it at hand when it is played
+    // next. Only ever reads; a newer call, or stopReadAhead(), ends one that is still going.
+    Q_INVOKABLE
+    static void readAhead(const QString &file);
+    Q_INVOKABLE
+    static void stopReadAhead();
 
     // Where the tab of the folder icon at iconUrl is, for the label drawn on it:
     // { x, y, width, height, stripWidth } as fractions of the picture, empty if it has none.

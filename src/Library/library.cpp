@@ -12,6 +12,8 @@
 #include "posterstore.h"
 
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <numeric>
 
 #include <QCollator>
@@ -20,6 +22,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QCursor>
@@ -911,9 +914,85 @@ QVariantList scanMovies(const QString &folderPath)
 }
 }
 
+// (asked for by every folder tile, and again by each of its neighbours' pages: looked up
+// once per folder until the next scan; only ever called from the pages, on their thread)
+static QHash<QString, QString> s_folderIcons;
+
 QString Library::folderIcon(const QString &folderPath)
 {
-    return categoryIcon(folderPath);
+    const auto known = s_folderIcons.constFind(folderPath);
+    if (known != s_folderIcons.constEnd()) {
+        return known.value();
+    }
+    const auto icon = categoryIcon(folderPath);
+    s_folderIcons.insert(folderPath, icon);
+    return icon;
+}
+
+void Library::forgetFolderIcons()
+{
+    s_folderIcons.clear();
+}
+
+bool Library::onBattery()
+{
+    static QElapsedTimer asked;
+    static bool answer = false;
+    if (asked.isValid() && asked.elapsed() < 30000) {
+        return answer;
+    }
+    asked.start();
+    answer = false;
+    const QDir supplies(u"/sys/class/power_supply"_s);
+    const auto names = supplies.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const auto &name : names) {
+        const auto read = [&supplies, &name](const QString &what) {
+            QFile file(supplies.absoluteFilePath(name + u'/' + what));
+            return file.open(QIODevice::ReadOnly) ? QString::fromLatin1(file.readAll()).trimmed() : QString{};
+        };
+        // (not the battery of a mouse or a keyboard)
+        if (read(u"type"_s) == u"Battery"_s && read(u"scope"_s) != u"Device"_s && read(u"status"_s) == u"Discharging"_s) {
+            answer = true;
+            break;
+        }
+    }
+    return answer;
+}
+
+// (bumped by each readAhead() and by stopReadAhead(): an older one stops reading)
+static const auto s_readAhead = std::make_shared<std::atomic<int>>(0);
+
+void Library::readAhead(const QString &file)
+{
+    const auto path = file.startsWith(u"file://"_s) ? QUrl(file).toLocalFile() : file;
+    const auto generation = s_readAhead;
+    const int mine = generation->fetch_add(1) + 1;
+    auto *thread = QThread::create([path, generation, mine]() {
+        QFile video(path);
+        if (!video.open(QIODevice::ReadOnly)) {
+            return;
+        }
+        constexpr qint64 chunkSize = 1024 * 1024;
+        QByteArray chunk(chunkSize, Qt::Uninitialized);
+        // the first 16 MB, with a pause after each: never in the way of what is playing
+        for (int i = 0; i < 16 && generation->load() == mine; ++i) {
+            if (video.read(chunk.data(), chunkSize) <= 0) {
+                return;
+            }
+            QThread::msleep(40);
+        }
+        // (and the end: many files keep their index there)
+        if (generation->load() == mine && video.size() > 17 * chunkSize && video.seek(video.size() - chunkSize)) {
+            video.read(chunk.data(), chunkSize);
+        }
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start(QThread::IdlePriority);
+}
+
+void Library::stopReadAhead()
+{
+    s_readAhead->fetch_add(1);
 }
 
 QVariantMap Library::folderTab(const QString &iconUrl)
@@ -924,6 +1003,8 @@ QVariantMap Library::folderTab(const QString &iconUrl)
 Library::Library(QObject *parent)
     : QObject{parent}
 {
+    // (first, so that it is done before anything else hears of the new scan)
+    connect(this, &Library::categoriesChanged, this, &Library::forgetFolderIcons);
     loadCache();
     updateVisible();
     // another library was switched to, or its categories were changed

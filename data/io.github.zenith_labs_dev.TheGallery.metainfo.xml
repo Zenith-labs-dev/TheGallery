@@ -30,11 +30,12 @@
       <li>Icon presets to dress up a show's season folders</li>
     </ul>
     <p>The Gallery is based on Haruna, the KDE media player by George Florea Bănuș and the Haruna contributors.</p>
+    <p>Genre folder pictures: images from Pixabay by Vilkasss, betidraws, stefaniejockschat, natureworks, neymark195 and darksouls1 (some edited by Zenith Labs); Science Fiction is original artwork by Zenith Labs.</p>
   </description>
   <releases>
-    <release version="1.0.0" date="2026-12-07">
+    <release version="1.0.0" date="2026-12-18">
       <description>
-        <p>First release of The Gallery.</p>
+        <p>First public release of The Gallery: your TV shows and movies as a library, with a player built in.</p>
       </description>
     </release>
   </releases>

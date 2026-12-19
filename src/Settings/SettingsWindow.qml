@@ -317,6 +317,73 @@ Loader {
                                     subtitle: "Show posters and season lists. TVmaze's data is under CC BY-SA 4.0."
                                 }
                             }
+
+                            // whose pictures the movies' genre folders are made from: the artist's name is a
+                            // link to their page (https only, and only when it is clicked)
+                            KF.FormGroup {
+                                title: "Genre icon photos"
+
+                                Repeater {
+                                    model: [
+                                        { genre: "Action", before: "Image by ", name: "Vilkasss", after: " on Pixabay",
+                                          link: "https://pixabay.com/users/vilkasss-35420724/" },
+                                        { genre: "Animated", before: "Image by ", name: "betidraws", after: " on Pixabay",
+                                          link: "https://pixabay.com/users/betidraws-23986844/" },
+                                        { genre: "Classic", before: "Photo by ", name: "stefaniejockschat", after: " on Pixabay",
+                                          link: "https://pixabay.com/users/stefaniejockschat-20675156/" },
+                                        { genre: "Comedy", before: "Based on a Pixabay image by ", name: "natureworks", after: ", edited by Zenith Labs",
+                                          link: "https://pixabay.com/users/natureworks-878540/" },
+                                        { genre: "Drama", before: "Image by ", name: "neymark195", after: " on Pixabay",
+                                          link: "https://pixabay.com/users/neymark195-10318501/" },
+                                        { genre: "Horror", before: "Based on a Pixabay image by ", name: "darksouls1", after: ", edited by Zenith Labs",
+                                          link: "https://pixabay.com/users/darksouls1-2189876/" },
+                                        { genre: "Science Fiction", before: "Original artwork, Zenith Labs", name: "", after: "", link: "" },
+                                    ]
+                                    delegate: KF.FormEntry {
+                                        id: genreCredit
+
+                                        required property var modelData
+
+                                        contentItem: ColumnLayout {
+                                            spacing: 0
+
+                                            Label {
+                                                text: genreCredit.modelData.genre
+                                                textFormat: Text.PlainText
+                                                wrapMode: Text.WordWrap
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Label {
+                                                id: creditLine
+
+                                                text: genreCredit.modelData.link === "" ? genreCredit.modelData.before
+                                                    : "%1<a href=\"%2\">%3</a>%4".arg(genreCredit.modelData.before).arg(genreCredit.modelData.link)
+                                                                                 .arg(genreCredit.modelData.name).arg(genreCredit.modelData.after)
+                                                textFormat: genreCredit.modelData.link === "" ? Text.PlainText : Text.StyledText
+                                                linkColor: Kirigami.Theme.linkColor
+                                                color: Kirigami.Theme.disabledTextColor
+                                                font: Kirigami.Theme.smallFont
+                                                wrapMode: Text.WordWrap
+                                                Layout.fillWidth: true
+                                                onLinkActivated: link => {
+                                                    if (link.startsWith("https://")) {
+                                                        Qt.openUrlExternally(link)
+                                                    }
+                                                }
+
+                                                HoverHandler {
+                                                    cursorShape: creditLine.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                }
+
+                                                ToolTip.text: creditLine.hoveredLink
+                                                ToolTip.visible: creditLine.hoveredLink !== ""
+                                                ToolTip.delay: Kirigami.Units.toolTipDelay
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

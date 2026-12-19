@@ -108,7 +108,8 @@ Item {
     property var spots: []
     readonly property string spotsText: root.textOf(root.spots)
     // nothing was saved, by this version or an older one
-    readonly property bool isDefault: !root.own.slots && !root.own.older && !root.own.order
+    // (own.byDefault: what it has is the layout such a page starts with)
+    readonly property bool isDefault: root.own.byDefault === true || (!root.own.slots && !root.own.older && !root.own.order)
     // (an order as spots: each block at the slot it takes at the first layout; by the order)
     property var measuredOrders: ({})
     property bool measurePending: false
@@ -845,8 +846,11 @@ Item {
         root.sliding = true
         slideEnd.restart()
         root.arrowDistance = 0
-        root.relayout()
         root.arrowsMoved("")
+        // (where they are until they are moved: arrowsSaved is that now)
+        root.loadArrows()
+        root.load()
+        root.relayout()
     }
 
     function block(key: string) : var {
@@ -2190,6 +2194,11 @@ Item {
         root.hugs = {}
         root.relayout()
         root.changed(root.own.key, "", "")
+        // (the layout such a page starts with, where it has one: own is that now)
+        if (root.own.byDefault === true) {
+            root.load()
+            root.relayout()
+        }
     }
 
     function later() : void {

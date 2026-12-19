@@ -29,8 +29,8 @@ ToolBar {
     state: {
         const mainWindow = Window.window as Main
         // The header only has the Back button now (and the menu button when the menu bar is
-        // hidden): with neither to show, e.g. in the library, an empty bar would be left over.
-        const hasContent = !mainWindow.libraryOpen || !root.m_menuBarLoader.visible
+        // hidden): the library has its own bar, and neither belongs above it.
+        const hasContent = !mainWindow.libraryOpen || (mainWindow.tvMode && !root.m_menuBarLoader.visible)
         if (!mainWindow.isFullScreen() && GeneralSettings.showHeader && hasContent) {
             return "visible"
         } else {

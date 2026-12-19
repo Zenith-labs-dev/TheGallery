@@ -92,15 +92,11 @@ QtObject {
     readonly property FontLoader luckiestGuy: FontLoader { source: Qt.resolvedUrl("fonts/LuckiestGuy-Regular.ttf") }
     readonly property FontLoader bebasNeue: FontLoader { source: Qt.resolvedUrl("fonts/BebasNeue-Regular.ttf") }
     readonly property FontLoader limelight: FontLoader { source: Qt.resolvedUrl("fonts/Limelight-Regular.ttf") }
-    readonly property FontLoader roboto: FontLoader { source: Qt.resolvedUrl("fonts/Roboto-VariableFont.ttf") }
     // (YouTube's own lettering is not free to ship; Oswald is a free reworking of the Alternate
     // Gothic of its classic logo)
     readonly property FontLoader oswald: FontLoader { source: Qt.resolvedUrl("fonts/Oswald-VariableFont.ttf") }
     // (a bold Japanese-style display font, for Anime's white letters with a red 3D edge)
     readonly property FontLoader shojumaru: FontLoader { source: Qt.resolvedUrl("fonts/Shojumaru-Regular.ttf") }
-    // (tall condensed heavy fonts, for Movies' red poster letters)
-    readonly property FontLoader anton: FontLoader { source: Qt.resolvedUrl("fonts/Anton-Regular.ttf") }
-    readonly property FontLoader leagueGothic: FontLoader { source: Qt.resolvedUrl("fonts/LeagueGothic-VariableFont.ttf") }
     // (elegant serif capitals, for the Library's name engraved in a brass plaque)
     readonly property FontLoader cinzel: FontLoader { source: Qt.resolvedUrl("fonts/Cinzel-VariableFont.ttf") }
     readonly property FontLoader marcellusSC: FontLoader { source: Qt.resolvedUrl("fonts/MarcellusSC-Regular.ttf") }
@@ -248,11 +244,8 @@ QtObject {
     readonly property Metrics luckiestGuyMetrics: Metrics { loader: root.luckiestGuy }
     readonly property Metrics bebasNeueMetrics: Metrics { loader: root.bebasNeue }
     readonly property Metrics limelightMetrics: Metrics { loader: root.limelight }
-    readonly property Metrics robotoMetrics: Metrics { loader: root.roboto; bold: true }
     readonly property Metrics oswaldMetrics: Metrics { loader: root.oswald; bold: true }
     readonly property Metrics shojumaruMetrics: Metrics { loader: root.shojumaru }
-    readonly property Metrics antonMetrics: Metrics { loader: root.anton }
-    readonly property Metrics leagueGothicMetrics: Metrics { loader: root.leagueGothic }
     readonly property Metrics cinzelMetrics: Metrics { loader: root.cinzel; weight: 600 }
     readonly property Metrics marcellusSCMetrics: Metrics { loader: root.marcellusSC }
 

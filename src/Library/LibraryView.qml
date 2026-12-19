@@ -151,14 +151,14 @@ Item {
             const layout = root.layoutOf(section, false)
             const width = seasonsGrid.tileWidthFor(layout.columns, layout.size)
             for (const title of section.titles.slice(0, layout.columns * Math.ceil(room / width))) {
-                folder(section.movies === true ? title.icon : title.isMovie ? "" : library.folderIcon(title.path), width)
+                folder(section.movies === true ? root.movieFolderIcon(title) : title.isMovie ? "" : library.folderIcon(title.path), width)
             }
             return found
         }
         // (a genre of the movies has its own)
         const key = genre !== null ? root.movieLevelKey(section, "genres") : section.settingsKey ?? section.name
         const saved = Tuning.overrides["showsPerRow." + key] ?? 0
-        const columns = saved >= 4 && saved <= 12 ? saved : section.movies === true ? 8 : 9
+        const columns = saved >= 4 && saved <= 12 ? saved : 8
         const rowSpacing = Tuning.rowGap(Tuning.rowSpacingStep(Tuning.overrides["rowSpacing." + key]), Tuning.values.gridGapY)
         const posterWidth = width => Math.max(40, Math.floor((width - Tuning.values.gridSideMargin * 2
                                                               - (columns - 1) * Tuning.values.gridGapX) / columns))
@@ -176,7 +176,7 @@ Item {
             const layout = genre !== null ? root.genreLayoutOf(section) : root.layoutOf(section, false)
             const folderWidth = seasonsGrid.tileWidthFor(layout.columns, layout.size)
             for (const title of folders.slice(0, layout.columns * Math.ceil(room / folderWidth))) {
-                folder(title.icon, folderWidth)
+                folder(root.movieFolderIcon(title), folderWidth)
             }
         }
         const others = folders.length > 0 ? titles.filter(title => !isMovieFolder(title)) : titles
@@ -240,6 +240,145 @@ Item {
         }
     }
 
+    // ---- the page the mouse points at, read ahead in the same way ----
+    // On the first page the sections; on any other the page of the tile under the mouse: a
+    // show's season folders, a season's episode thumbnails (the ones that are there already:
+    // none is made for this), a genre's or a collection's posters. One picture at a time, after
+    // the sections beside the open one, and not while a video plays, the library is scanned,
+    // thumbnails are made, or the computer runs on its battery. Nothing but reading.
+    // { kind: "section" | "show" | "season" | "genre" | "collection", what, show }
+    property var pointedAt: null
+    function pointed(kind: string, what: var, on: bool) : void {
+        if (on) {
+            root.pointedAt = { kind: kind, what: what, show: root.currentTitle }
+        } else if (root.pointedAt !== null && root.pointedAt.what.path === what.path) {
+            root.pointedAt = null
+        }
+    }
+    // the first screenful of a show's page of season folders, as its tiles ask for them
+    function seasonPicturesOf(title: var) : var {
+        const room = root.height - root.topHeight
+        if (room <= 0 || root.width <= 0 || root.presetRevision < 0 || !title.seasons) {
+            return []
+        }
+        const layout = root.layoutOf(title, root.liveActionShown)
+        const width = seasonsGrid.tileWidthFor(layout.columns, layout.size)
+        const side = (width - Kirigami.Units.largeSpacing * 2) * Screen.devicePixelRatio
+        return title.seasons.slice(0, Math.min(20, layout.columns * Math.ceil(room / width))).map(season => {
+            const preset = PresetStore.seasonIcon(title.path, root.seasonNumberOf(season), season.name ?? "")
+            return { url: (preset.icon || season.icon || "").toString(), width: side, height: side, crop: false }
+        })
+    }
+    // the thumbnails of a season's first episodes that are there already (the others are looked up)
+    function episodePicturesOf(season: var) : var {
+        const paths = (season.episodes ?? []).slice(0, 30).map(episode => episode.path)
+        episodeThumbnails.prepare(paths)
+        return paths.map(path => episodeThumbnails.known(path)).filter(url => url !== "")
+                    .map(url => ({ url: url, width: 0, height: 0, crop: false }))
+    }
+    // the posters of a collection's first movies
+    function collectionPicturesOf(collection: var) : var {
+        if (root.moviePosterMargin <= 0 || root.currentCategory === null) {
+            return []
+        }
+        const saved = Tuning.overrides["showsPerRow." + root.movieLevelKey(root.currentCategory, "collections")] ?? 0
+        const columns = saved >= 4 && saved <= 12 ? saved : Tuning.defaultShowsPerRow
+        const width = root.moviePosterWidth(columns)
+        return (collection.movies ?? []).slice(0, columns * 3).map(movie => {
+            return { url: (posters.posterFor(movie.path) ?? "").toString(), width: width * 2, height: width * 3, crop: true }
+        })
+    }
+
+    SectionPreload {
+        id: aheadPreload
+
+        go: LibrarySettings.preloadNeighbours && root.visible && !root.videoPlaying && !pageFade.turning
+            && !preloadRest.running && !aheadRest.running && sectionPreload.done
+    }
+
+    Timer {
+        id: aheadRest
+
+        interval: 250
+        onTriggered: {
+            if (!LibrarySettings.preloadNeighbours) {
+                aheadPreload.clear()
+                return
+            }
+            if (!root.visible || root.videoPlaying || root.eleganceOpen) {
+                return
+            }
+            if (pageFade.turning || pageFade.reading(root)) {
+                Qt.callLater(aheadRest.restart)
+                return
+            }
+            // (the drive is busy, or the battery is in use: later)
+            if (library.scanning || episodeThumbnails.busy() || library.onBattery()) {
+                aheadLater.restart()
+                return
+            }
+            const at = root.pointedAt
+            const pages = []
+            if (root.homeShown) {
+                const sections = library.categories.slice(0, 6)
+                if (at !== null && at.kind === "section") {
+                    sections.sort((a, b) => (b.path === at.what.path ? 1 : 0) - (a.path === at.what.path ? 1 : 0))
+                }
+                for (const section of sections) {
+                    pages.push({ path: section.path, pictures: root.firstPictures(section) })
+                }
+            } else if (at === null) {
+                // (what was read for the last one stays: it may just have been clicked)
+                return
+            } else if (at.kind === "genre" && root.currentCategory !== null) {
+                pages.push({ path: at.what.path, pictures: root.firstPictures(root.currentCategory, at.what) })
+            } else if (at.kind === "collection") {
+                pages.push({ path: at.what.path, pictures: root.collectionPicturesOf(at.what) })
+            } else if (at.kind === "show" && at.what.isMovie !== true && at.what.seasons) {
+                pages.push({ path: at.what.path, pictures: root.seasonPicturesOf(at.what) })
+                if (at.what.seasons.length === 1) {
+                    pages.push({ path: at.what.seasons[0].path ?? at.what.path + "#1", pictures: root.episodePicturesOf(at.what.seasons[0]) })
+                }
+            } else if (at.kind === "season") {
+                pages.push({ path: at.what.path ?? "season", pictures: root.episodePicturesOf(at.what) })
+            }
+            aheadPreload.keep(pages)
+        }
+    }
+    Timer {
+        id: aheadLater
+
+        interval: 3000
+        onTriggered: aheadRest.restart()
+    }
+    // (thumbnails that were looked up are there now)
+    property int thumbnailsKnown: 0
+    Connections {
+        target: episodeThumbnails
+
+        function onReady() {
+            root.thumbnailsKnown += 1
+        }
+    }
+    readonly property var aheadFor: [LibrarySettings.preloadNeighbours, visible, videoPlaying, homeShown, pointedAt, currentCategoryPath,
+                                     currentTitle, width, height, topHeight, posters.revision, presetRevision, Tuning.overrides,
+                                     pageFade.turning, thumbnailsKnown]
+    onAheadForChanged: aheadRest.restart()
+
+    // "Next Episode" while one plays: the file of the next one is read ahead (see Library.readAhead)
+    function readAheadNext(url: string) : void {
+        if (!LibrarySettings.preloadNeighbours || library.onBattery()) {
+            return
+        }
+        const next = root.adjacentEpisode(url, 1)
+        if (next) {
+            library.readAhead(next)
+        }
+    }
+    function stopReadAhead() : void {
+        library.stopReadAhead()
+    }
+
     // Where the user dragged the arrows: { left: { x, y }, right: { x, y } }, null where they
     // are by themselves (the top outer corners of the curtains). x: how far the arrow's middle
     // is from its own edge of the window, as a share of the curtain's width; y: how far down
@@ -259,16 +398,24 @@ Item {
             }
         } catch (error) {
         }
-        root.arrowSpots = spots
+        root.arrowSpotsOwn = spots !== null
+        root.arrowSpots = spots ?? root.arrowSpotsAtFirst()
     }
+    // where they are until they are dragged: near the middle of each curtain, a little under the bar
+    function arrowSpotsAtFirst() : var {
+        return {left: {x: 0.4855769230769231, y: 0.06775067750677506}, right: {x: 0.4855769230769231, y: 0.06775067750677506}}
+    }
+    // they were dragged (what is saved; else they are where they are at first)
+    property bool arrowSpotsOwn: false
 
     function saveArrowSpots() : void {
-        spotSettings.showArrows = root.arrowSpots ? JSON.stringify(root.arrowSpots) : ""
+        spotSettings.showArrows = root.arrowSpots && root.arrowSpotsOwn ? JSON.stringify(root.arrowSpots) : ""
         spotSettings.sync()
     }
 
     function resetArrowSpots() : void {
-        root.arrowSpots = null
+        root.arrowSpots = root.arrowSpotsAtFirst()
+        root.arrowSpotsOwn = false
         root.saveArrowSpots()
     }
 
@@ -296,9 +443,8 @@ Item {
     }
     // ... and whether that was the player
     property bool eleganceFromPlayer: false
-    // The Elegance button of the top bar: its gap after the Plain / SE 01 control (about two
-    // inches), and where it is on the first page (the player's bar puts its own there too)
-    readonly property real eleganceGap: Math.round(190 * root.barZoom)
+    // The Elegance button of the top bar: where it is on the first page (the player's bar
+    // puts its own there too)
     property real eleganceHomeX: 371
     // While the Presets page is open the button stays exactly where it was when it was
     // clicked, and the word "Presets" comes to its right: its place then.
@@ -370,6 +516,22 @@ Item {
     readonly property var movieFolders: moviesShown && !movieFoldersShown ? gridTitles.filter(title => isMovieFolder(title)) : []
     readonly property var gridPosters: movieFolders.length > 0 ? gridTitles.filter(title => !isMovieFolder(title)) : gridTitles
     readonly property bool genreFoldersShown: currentTitle === null && movieFolders.length > 0
+    // The picture of a folder of the movies: its own icon; a genre folder that has none and is
+    // called as one of the usual genres ("Action", "sci-fi", "Animation") is shown with the
+    // picture that comes with the app for it, unless that is switched off. Only shown: nothing
+    // is written to the folder.
+    function movieFolderIcon(folder: var) : string {
+        if (folder.icon) {
+            return folder.icon
+        }
+        if (folder.genre !== true || !LibrarySettings.builtInGenreIcons) {
+            return ""
+        }
+        const picture = ({ action: "action", animated: "animated", animation: "animated", classic: "classic", classics: "classic",
+                           comedy: "comedy", drama: "drama", horror: "horror", sciencefiction: "science-fiction",
+                           scifi: "science-fiction" })[String(folder.name).toLowerCase().replace(/[^a-z]/g, "")]
+        return picture ? Qt.resolvedUrl("icons/genres/genre-" + picture + ".png").toString() : ""
+    }
     function isMovieFolder(title: var) : bool {
         return title.genre === true || title.collection === true
     }
@@ -910,7 +1072,7 @@ Item {
     Binding {
         target: Tuning
         property: "defaultShowsPerRow"
-        value: root.moviesShown ? 8 : 9
+        value: 8
     }
 
     // "Shows per row" is kept per category
@@ -928,10 +1090,8 @@ Item {
                : root.currentGenre !== null ? root.movieLevelKey(root.currentCategory, "genres") : ""
     }
 
-    // The pages of the movies had one setting for all of them at first (the section's), then
-    // for a while each folder its own ("Movies/Action/Kill Bill", once "perFolder.Movies" was
-    // set). The first time, a level gets what most of its pages have, and the folders' own
-    // records are taken out of the file.
+    // The pages of the movies had one setting for all of them at first (the section's); now each
+    // level has its own. The first time, a level gets what the section had.
     function carryMovieSettings() : void {
         const values = {}
         for (const section of library.categories) {
@@ -939,27 +1099,12 @@ Item {
             if (section.movies !== true || section.titles.length === 0 || Tuning.overrides["perLevel." + key] === 1) {
                 continue
             }
-            const perFolder = Tuning.overrides["perFolder." + key] === 1
-            const ownKey = folder => key + "/" + String(folder.path).slice(String(section.path).length + 1)
             const genres = section.titles.filter(title => title.genre === true)
             const collections = section.titles.concat(...genres.map(genre => genre.titles ?? []))
                                        .filter(title => title.collection === true)
-            // what most of the pages have (undefined: never set), the first of them when even
-            const most = (pages, what, sectionKey) => {
-                const counts = new Map()
-                let best = undefined
-                for (const page of pages) {
-                    const value = Tuning.overrides[perFolder ? what + ownKey(page) : sectionKey]
-                    const text = JSON.stringify(value) ?? ""
-                    counts.set(text, (counts.get(text) ?? 0) + 1)
-                    if (best === undefined || counts.get(text) > counts.get(best.text)) {
-                        best = {text: text, value: value}
-                    }
-                }
-                return best?.value
-            }
+            // (a level that has pages gets what the section had, unless it has its own already)
             const carry = (level, pages, what, sectionKey) => {
-                const value = most(pages, what, sectionKey)
+                const value = pages.length > 0 ? Tuning.overrides[sectionKey] : undefined
                 const own = what + root.movieLevelKey(section, level)
                 if (value !== undefined && value !== null && Tuning.overrides[own] === undefined) {
                     values[own] = value
@@ -969,17 +1114,6 @@ Item {
             for (const what of ["showsPerRow.", "rowSpacing."]) {
                 carry("genres", genres, what, what + key)
                 carry("collections", collections, what, what + key)
-            }
-            // (the folders' own: no longer used)
-            for (const what of ["seasonLayout:", "showsPerRow.", "rowSpacing."]) {
-                for (const saved of Object.keys(Tuning.overrides)) {
-                    if (saved.startsWith(what + key + "/") && !saved.startsWith(what + key + "//")) {
-                        values[saved] = null
-                    }
-                }
-            }
-            if (perFolder) {
-                values["perFolder." + key] = null
             }
             values["perLevel." + key] = 1
         }
@@ -1369,7 +1503,9 @@ Item {
         const preset = ownKey !== "" ? {} : PresetStore.layoutFor(title.path)
         const key = ownKey !== "" ? ownKey : "seasonLayout:" + title.path + (preset.pack ? "#" + preset.pack : "")
         const saved = Tuning.record(key)
-        const columns = saved.columns === 4 || saved.columns === 5 ? saved.columns : (preset.columns ?? 5)
+        // (never set: 5 in a row, the genres on the movies' own page 4)
+        const columns = saved.columns === 4 || saved.columns === 5 ? saved.columns
+                        : (preset.columns ?? (title.movies === true && ownKey === "" ? 4 : 5))
         // (what a show has until it is set: larger folders in closer rows for live action)
         const usual = columns === 5 && liveAction ? {size: 7, rows: Tuning.rowSpacingTightest}
                                                             : {size: Tuning.seasonFolderDefault, rows: Tuning.rowSpacingDefault}
@@ -1549,12 +1685,42 @@ Item {
     function barLayoutKey(path: string) : string {
         return "topBar:" + path.replace(/\/+$/, "")
     }
-    readonly property var homeBarLayout: ({ key: "", slots: LibrarySettings.topBarFineSlots,
-                                            older: LibrarySettings.topBarSlots, order: LibrarySettings.topBarOrder })
+    // What the bar of each kind of page is like until its buttons are dragged: the slots of
+    // the buttons (counted from the nearest end of the bar), "inside": from which slots on
+    // they are between the arrows and the name; "arrows": the layout the arrows' place is
+    // from; "spread": how far the arrows are from the name (see TopBarLayout.arrowsSaved).
+    readonly property var barDefaults: ({
+        home: { slots: "back:L0,gear:L0,columns:L8,perRow:L10,tabLabel:L11,title:C0,findMore:R0,switcher:R0,busy:R0,fetching:R0,presetBox:R0,donate:R6,info:R7,brush:R10,hover:R12,addFolder:R13,rescan:R17" },
+        shows: { slots: "back:L0,gear:L0,perRow:L5,movieColumns:L5,findMore:L8,columns:L8,tabLabel:L11,title:C0,donate:R0,switcher:R0,busy:R0,fetching:R0,presetBox:R0,brush:R5,info:R7,hover:R8,addFolder:R13,rescan:R17",
+                 inside: "L15:R15" },
+        movies: { slots: "back:L0,gear:L0,perRow:L5,movieColumns:L8,columns:L8,tabLabel:L11,title:C0,donate:R0,switcher:R0,busy:R0,fetching:R0,presetBox:R0,findMore:R4>,info:R7,brush:R10>,hover:R12>,addFolder:R13,rescan:R17",
+                  inside: "L15:R15" },
+        youTube: { slots: "back:L0,gear:L0,perRow:L5,movieColumns:L5,columns:L8,findMore:L8,tabLabel:L11,title:C0,donate:R0,switcher:R0,busy:R0,fetching:R0,presetBox:R0,brush:R5,info:R7,hover:R8,addFolder:R13,rescan:R17",
+                   inside: "L16:R15" },
+        arrows: { slots: "back:L0,gear:L0,perRow:L5,movieColumns:L5,findMore:L7,columns:L8,tabLabel:L11,title:C0,donate:R0,switcher:R0,busy:R0,fetching:R0,presetBox:R0,brush:R5,info:R7,hover:R8,addFolder:R13,rescan:R17" },
+        spread: "179.821:L15:R15",
+    })
+    // a saved layout, or the one that kind of page starts with where nothing was saved
+    function barLayoutOr(saved: var, kind: string) : var {
+        return saved.slots || saved.older || saved.order ? saved : Object.assign({}, root.barDefaults[kind], { byDefault: true })
+    }
+    readonly property var savedHomeBarLayout: ({ slots: LibrarySettings.topBarFineSlots,
+                                                 older: LibrarySettings.topBarSlots, order: LibrarySettings.topBarOrder })
+    readonly property var homeBarLayout: Object.assign({ key: "" }, root.barLayoutOr(root.savedHomeBarLayout, "home"))
+    readonly property string barKind: root.moviesShown ? "movies" : root.currentCategory !== null && root.isYouTube(root.currentCategory) ? "youTube" : "shows"
     readonly property var barLayout: root.currentCategoryPath === "" ? root.homeBarLayout
-        : Object.assign({ key: root.currentCategoryPath },
-                        Tuning.overrides.topBarBefore === undefined ? Object.assign({}, root.homeBarLayout, { key: root.currentCategoryPath })
-                                                                    : Tuning.record(root.barLayoutKey(root.currentCategoryPath)))
+        : Object.assign({}, root.barLayoutOr(Tuning.overrides.topBarBefore === undefined ? root.savedHomeBarLayout
+                                                                                          : Tuning.record(root.barLayoutKey(root.currentCategoryPath)), root.barKind),
+                        { key: root.currentCategoryPath })
+    // the layout the arrows' place is from: the one they were last put in, else the first one
+    readonly property var barCommon: {
+        const saved = Tuning.overrides.topBarArrows
+        if (saved && (saved.slots || saved.older || saved.order)) {
+            return saved
+        }
+        const home = root.savedHomeBarLayout
+        return home.slots || home.older || home.order ? Object.assign({ key: "" }, home) : root.barDefaults.arrows
+    }
     // The first time: there was one layout for all the pages until then, and every section there is
     // starts as a copy of it (those of another library when that is opened).
     function copyBarLayouts() : void {
@@ -1591,6 +1757,26 @@ Item {
         const layout = Tuning.record(root.barLayoutKey(category.path))
         return !layout.slots && !layout.older && !layout.order
     })
+    // "Reset top bar layout" in the settings: the same as "Reset top bar layout" on the first
+    // page and "Reset all sections", both of the bar's own menu
+    function resetAllBarLayouts() : void {
+        if (root.currentCategoryPath === "") {
+            topBar.reset()
+        } else {
+            LibrarySettings.topBarFineSlots = ""
+            LibrarySettings.topBarSlots = ""
+            LibrarySettings.topBarOrder = ""
+            LibrarySettings.save()
+        }
+        root.resetSectionLayouts()
+    }
+    Connections {
+        target: Tuning
+
+        function onBarResetRequested() {
+            root.resetAllBarLayouts()
+        }
+    }
     function resetSectionLayouts() : void {
         const values = {}
         for (const category of library.categories) {
@@ -1934,7 +2120,8 @@ Item {
                         return
                     }
                     root.barZoomDragged = 0
-                    LibrarySettings.headerZoom = 1
+                    // (the size it has until it is changed)
+                    LibrarySettings.headerZoom = 1.3958333333333333
                     LibrarySettings.save()
                 }
             }
@@ -3916,11 +4103,11 @@ Item {
                 gives: root.moviesShown ? ({ key: "donate", most: Math.round(root.barSmallWidth * 0.4) }) : null
                 own: root.barLayout
                 // (the one the arrows were last put in: the same place in every section)
-                common: Tuning.overrides.topBarArrows ?? root.homeBarLayout
+                common: root.barCommon
                 pages: sectionSizes.pages
                 page: root.sectionArrowsShown ? root.currentCategoryPath : ""
                 hold: pageFade.turning
-                arrowsSaved: LibrarySettings.sectionArrowSpread
+                arrowsSaved: LibrarySettings.sectionArrowSpread !== "" ? LibrarySettings.sectionArrowSpread : root.barDefaults.spread
                 onArrowsMoved: text => {
                     LibrarySettings.sectionArrowSpread = text
                     LibrarySettings.save()
@@ -4062,6 +4249,7 @@ Item {
                         CategoryCard {
                             id: categoryCard
                             hoverOutline: root.hoverOutline
+                            onUnderMouseChanged: root.pointed("section", categoryItem.modelData, underMouse)
 
                             visible: root.categoryCards
                             playing: root.nowPlayingLit[categoryItem.modelData.path] === true
@@ -4187,7 +4375,7 @@ Item {
 
                     readonly property var folders: root.categoryFoldersShown ? [] : root.movieFolders
                     readonly property int rows: Math.ceil(folders.length / root.loneSpotColumns)
-                    readonly property real stepY: seasonsGrid.stepFor(seasonsGrid.clearTopOf(folders, folder => folder.icon))
+                    readonly property real stepY: seasonsGrid.stepFor(seasonsGrid.clearTopOf(folders, folder => root.movieFolderIcon(folder)))
                     readonly property real gap: stepY - seasonsGrid.tileHeight
                     // a name on two lines, as there: its whole row has room for the second one, and the
                     // rows under it move down by what the gap does not take of it
@@ -4228,6 +4416,7 @@ Item {
                             readonly property int movieCount: modelData.movieCount ?? modelData.movies?.length ?? 0
 
                             hoverOutline: root.hoverOutline
+                            onUnderMouseChanged: root.pointed(modelData.genre === true ? "genre" : "collection", modelData, underMouse)
                             playing: root.nowPlayingLit[modelData.path] === true
                             x: seasonsGrid.spotX(index)
                             y: folderRows.rowY(row)
@@ -4238,7 +4427,7 @@ Item {
                             roomAbove: row === 0 ? seasonsGrid.firstY
                                                  : folderRows.gap - (folderRows.wrappedRows[row - 1] === true ? folderRows.secondLine - folderRows.wrapShift : 0)
                             name: root.genresShown ? modelData.name : "%1. %2".arg(index + 1).arg(modelData.name)
-                            icon: modelData.icon ?? ""
+                            icon: root.movieFolderIcon(modelData)
                             episodeCount: movieCount
                             countText: movieCount === 1 ? "1 movie" : "%1 movies".arg(movieCount)
                             onActivated: root.openTitle(collectionTile.modelData)
@@ -4310,6 +4499,7 @@ Item {
                             PosterTile {
                                 id: posterTile
                                 hoverOutline: root.hoverOutline
+                                onUnderMouseChanged: root.pointed("show", tile.modelData, underMouse)
 
                                 // a movie shows how far it was watched
                                 progressPath: root.moviesShown ? tile.modelData.path : ""
@@ -4431,7 +4621,7 @@ Item {
                         return root.seasonPicture(folder)
                     }
                     if (root.movieFoldersShown) {
-                        return {icon: folder.icon ?? "", tab: {}}
+                        return {icon: root.movieFolderIcon(folder), tab: {}}
                     }
                     // (a video that is in no folder has the plain folder)
                     return {icon: folder.isMovie ? "" : library.folderIcon(folder.path), tab: {}}
@@ -4698,6 +4888,7 @@ Item {
                     SeasonTile {
                         id: seasonTile
                         hoverOutline: root.hoverOutline
+                        onUnderMouseChanged: root.pointed(root.categoryFoldersShown ? "show" : "season", modelData, underMouse)
 
                         required property var modelData
                         required property int index
@@ -5347,6 +5538,7 @@ Item {
                 spots[side] = placed
                 spots[other] = alone ? {x: otherArrow.placedFromEdge / strip, y: otherArrow.fromBar / underBar} : placed
                 root.arrowSpots = spots
+                root.arrowSpotsOwn = true
             }
             onDropped: root.saveArrowSpots()
         }
@@ -5660,7 +5852,7 @@ Item {
             text: "Reset arrow position"
             visible: barMenu.onArrow
             height: visible ? implicitHeight : 0
-            enabled: topBar.arrowDistance > 0
+            enabled: LibrarySettings.sectionArrowSpread !== ""
             onTriggered: topBar.resetArrows()
         }
 

@@ -31,6 +31,14 @@ qt_add_qml_module(library
         icons/example-preset/season-1.png
         icons/example-preset/season-2.png
         icons/example-preset/season-3.png
+        # the pictures of the movies' genre folders that have none of their own (see LibraryView.movieFolderIcon)
+        icons/genres/genre-action.png
+        icons/genres/genre-animated.png
+        icons/genres/genre-classic.png
+        icons/genres/genre-comedy.png
+        icons/genres/genre-drama.png
+        icons/genres/genre-horror.png
+        icons/genres/genre-science-fiction.png
         # the fonts of the sections' names (see SectionFonts.qml), each with its licence
         fonts/Bangers-Regular.ttf
         fonts/Bangers-OFL.txt
@@ -40,16 +48,10 @@ qt_add_qml_module(library
         fonts/BebasNeue-OFL.txt
         fonts/Limelight-Regular.ttf
         fonts/Limelight-OFL.txt
-        fonts/Roboto-VariableFont.ttf
-        fonts/Roboto-OFL.txt
         fonts/Oswald-VariableFont.ttf
         fonts/Oswald-OFL.txt
         fonts/Shojumaru-Regular.ttf
         fonts/Shojumaru-OFL.txt
-        fonts/Anton-Regular.ttf
-        fonts/Anton-OFL.txt
-        fonts/LeagueGothic-VariableFont.ttf
-        fonts/LeagueGothic-OFL.txt
         fonts/Cinzel-VariableFont.ttf
         fonts/Cinzel-OFL.txt
         fonts/MarcellusSC-Regular.ttf
@@ -110,7 +112,6 @@ qt_add_qml_module(library
         posterstore.cpp
         tuningstore.h
         tuningstore.cpp
-        itemorder.h
         titlesuggest.h
         titlesuggest.cpp
         movieinfo.h

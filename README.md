@@ -87,4 +87,6 @@ Copyright (C) 2026 Zenith Labs. Licensed under the [GNU General Public License, 
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
+Genre folder pictures: images from Pixabay by Vilkasss, betidraws, stefaniejockschat, natureworks, neymark195 and darksouls1 (some edited by Zenith Labs); Science Fiction is original artwork by Zenith Labs.
+
 Movie descriptions come from [Wikipedia](https://www.wikipedia.org) and are available under the [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) licence.

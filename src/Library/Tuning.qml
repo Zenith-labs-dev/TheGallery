@@ -63,7 +63,7 @@ QtObject {
     // category (4 to 12), the posters scale to fill the width. 9 unless chosen otherwise; a
     // saved 0 is the "Auto" choice that existed for a while, it counts as 9 too.
     // 8 for a category of movies; set by LibraryView
-    property int defaultShowsPerRow: 9
+    property int defaultShowsPerRow: 8
     readonly property int showsPerRow: {
         if (root.category === "") {
             return 0
@@ -89,6 +89,9 @@ QtObject {
     // never set has 5 in a row at step 4.
     readonly property int seasonFolderSteps: 12
     readonly property int seasonFolderDefault: 4
+    // "Reset top bar layout" in the settings: the library puts every page's bar back
+    signal barResetRequested()
+
     function record(key: string) : var {
         const saved = root.overrides[key]
         return saved && typeof saved === "object" ? saved : {}
@@ -126,7 +129,7 @@ QtObject {
     readonly property int showsRowSpacing: root.category === "" ? root.rowSpacingDefault
                                                                : root.rowSpacingStep(root.overrides["rowSpacing." + root.showsKey])
     // (pages of episodes start two steps roomier than the other grids)
-    readonly property int episodesRowSpacingDefault: 7
+    readonly property int episodesRowSpacingDefault: 8
     readonly property int episodesRowSpacing: {
         const saved = root.overrides["episodesRowSpacing." + root.category] ?? root.overrides.episodesRowSpacing
         return saved >= root.rowSpacingTightest && saved <= root.rowSpacingRoomiest ? saved : root.episodesRowSpacingDefault

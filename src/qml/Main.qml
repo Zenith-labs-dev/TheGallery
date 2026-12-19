@@ -426,7 +426,10 @@ ApplicationWindow {
     menuBar: MenuBarLoader {
         id: menuBarLoader
 
-        state: !appWindow.isFullScreen() && GeneralSettings.showMenuBar
+        // (the library has its own bar: where it is shown in this window, on a computer with one
+        // screen, the player's menus are out of the way until a video plays; nothing is saved.
+        // With a TV the library has its own window, and nothing is different here.)
+        state: !appWindow.isFullScreen() && GeneralSettings.showMenuBar && !(appWindow.libraryOpen && !appWindow.tvMode)
                ? "visible"
                : "hidden"
         m_mpv: mpv
@@ -460,6 +463,16 @@ ApplicationWindow {
         enabled: !appWindow.libraryOpen
         // an episode of the open show (null for any other file)
         libraryEpisode: libraryView.adjacentEpisode(mpv.currentUrl.toString(), 1) !== null
+        // Half a minute into an episode the file of the next one is read ahead, once, so that
+        // "Next Episode" starts sooner (only reading; see Library.readAhead)
+        property string readAheadFor: ""
+        onPositionChanged: {
+            const url = mpv.currentUrl.toString()
+            if (mpv.position > 30 && mpv.readAheadFor !== url) {
+                mpv.readAheadFor = url
+                libraryView.readAheadNext(url)
+            }
+        }
 
         width: appWindow.contentItem.width
         height: appWindow.isFullScreen()

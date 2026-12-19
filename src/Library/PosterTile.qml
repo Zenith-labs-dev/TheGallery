@@ -32,6 +32,8 @@ Item {
     // how it looks: the soft glow, or a thin white outline (chosen per kind of page)
     property bool hoverOutline: false
     readonly property real glowLight: hoverOutline ? 0 : hoverLight
+    // (the mouse is over it: what its page needs is read ahead, see LibraryView)
+    readonly property alias underMouse: mouseArea.containsMouse
     Connections {
         target: mouseArea
         function onContainsMouseChanged() {

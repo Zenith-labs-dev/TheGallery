@@ -42,6 +42,13 @@ public:
     Q_INVOKABLE QString request(const QString &path);
     // forget the requests that have not started yet (the page was closed)
     Q_INVOKABLE void cancelPending();
+    // Ahead of a page being opened: the thumbnails of these videos that are there already are
+    // looked up in the background (ready() is emitted for each); none is made.
+    Q_INVOKABLE void prepare(const QStringList &paths);
+    // url of the thumbnail at path if it was looked up already, else an empty string; nothing is started
+    Q_INVOKABLE QString known(const QString &path) const;
+    // thumbnails are being looked up or made
+    Q_INVOKABLE bool busy() const;
 
 Q_SIGNALS:
     // url is empty when no thumbnail could be made
@@ -51,11 +58,14 @@ private:
     // file:// URI of path, escaped exactly like GLib does, as the thumbnail cache is keyed on it
     static QByteArray fileUri(const QString &path);
     // runs in the thread pool
-    static QString lookupOrGenerate(const QString &path);
+    // (generate false: only one that is there and needs no more work, else an empty string)
+    static QString lookupOrGenerate(const QString &path, bool generate = true);
 
     QThreadPool m_pool;
     QHash<QString, QString> m_known;
     QSet<QString> m_pending;
+    // (being looked up by prepare())
+    QSet<QString> m_looking;
     // bumped by cancelPending(), queued work of an older generation does nothing
     std::shared_ptr<std::atomic<int>> m_generation;
 };

@@ -14,7 +14,7 @@
     <entry name="PreferredLanguage" type="String"></entry>
     <entry name="PreferredTrack" type="Int"></entry>
     <entry name="Volume" type="Int">
-      <default>80</default>
+      <default>100</default>
     </entry>
     <entry name="VolumeStep" type="Int">
       <default>5</default>

@@ -507,6 +507,22 @@ SettingsBasePage {
             }
         }
 
+        Item { Layout.preferredWidth: 1 }
+
+        // the movies' genre folders with a usual name and no icon of their own: the app's pictures
+        CheckBox {
+            text: "Built-in genre icons"
+            checked: LibrarySettings.builtInGenreIcons
+            onClicked: {
+                LibrarySettings.builtInGenreIcons = checked
+                LibrarySettings.save()
+            }
+
+            ToolTip.text: "Movies genre folders named Action, Animated, Classic, Comedy, Drama, Horror or Science Fiction show the app's own picture, unless the folder has an icon of its own"
+            ToolTip.visible: hovered
+            ToolTip.delay: 700
+        }
+
         // icon presets: the name put into the packs made with "Save as preset"
         Label {
             text: "Preset creator name"
@@ -592,11 +608,14 @@ SettingsBasePage {
         Button {
             text: "Reset top bar layout"
             icon.name: "edit-reset"
-            enabled: LibrarySettings.topBarOrder !== ""
-            onClicked: {
-                LibrarySettings.topBarOrder = ""
-                LibrarySettings.save()
-            }
+            // (something was dragged: on the first page, or in one of the sections)
+            enabled: LibrarySettings.topBarFineSlots !== "" || LibrarySettings.topBarSlots !== "" || LibrarySettings.topBarOrder !== ""
+                     || Libraries.folders.some(folder => {
+                            const layout = Tuning.record("topBar:" + String(folder.path).replace(/\/+$/, ""))
+                            return !!(layout.slots || layout.older || layout.order)
+                        })
+            // (the library does it, as its own menu does: its bar is on screen)
+            onClicked: Tuning.barResetRequested()
 
             ToolTip.text: "Puts the buttons of the library's top bar back in their usual order. To move one: press and hold it, then drag it along the bar."
             ToolTip.visible: hovered
